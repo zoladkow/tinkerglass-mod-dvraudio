@@ -1,0 +1,7 @@
+This mod (template.c, mod.json) contains no third-party code, fonts or assets.
+
+It is built against the tinkerglass mod SDK headers (tg.h, tg_status.h), which are
+part of tinkerglass (AGPL-3.0-or-later; see NOTICE and LICENSE).
+
+If you add third-party code, fonts or assets to a mod made from this template,
+list each one here with its version, source and full license text.
