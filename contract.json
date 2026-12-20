@@ -1,0 +1,26 @@
+{
+  "$comment": "The mictest mod's own values. docs/mods.md \"A mod's own contract\" in tinkerglass.",
+  "mic": {
+    "$comment": "ALSA's own paths. The DJI Mic receiver (2ca3:4011) offers 48 kHz, stereo, 24 bits in 3 bytes only. stall_ms: no sound for this long ends a recording.",
+    "proc_dir": "/proc/asound",
+    "dev_dir": "/dev/snd",
+    "rate": 48000,
+    "seconds": 10,
+    "stall_ms": 2000
+  },
+  "dvr": {
+    "$comment": "Recording beside the DVR. bin: this mod's program as the N3 installs it. pad_ms: room before the first event, as the DVR's time may begin before we hear of it. min_free_mb: /data is kept this free. Cards are mounted at sd_dir; DJI's files are DCIM/<folder>/DJI_nnnn.MOV. video_late_ms: how much later than its sound a picture is in the video (camera, radio link, recorder); six claps in two recordings on an N3 with an O4 air unit gave 67 to 122. video_extra_ms: how much longer the video is than the time from its beginning to the stop (five recordings: 25 to 70); video_fit_ms: a length further off than this tells nothing. length_still_ms: the video's length counts once it has not changed for this long, as the analog mod rewrites its recordings' frame times just after the stop; length_wait_ms: waited for at most.",
+    "bin": "/vendor/tg_mictest_mictest",
+    "sd_dir": "/mnt/media_rw/sdcard0",
+    "pad_ms": 2000,
+    "min_free_mb": 100,
+    "retry_ms": 500,
+    "name_wait_ms": 5000,
+    "app_util": "libapp_util.so",
+    "video_late_ms": 95,
+    "video_extra_ms": 40,
+    "video_fit_ms": 100,
+    "length_still_ms": 2000,
+    "length_wait_ms": 10000
+  }
+}

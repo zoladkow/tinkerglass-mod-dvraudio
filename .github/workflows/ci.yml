@@ -1,3 +1,4 @@
+# Pinned to tinkerglass's Goggles N3 branch (#238) until it is merged: zv300 needs SDK 1.5.
 name: Build and release
 on:
   push:
@@ -10,11 +11,11 @@ permissions:
 jobs:
   build:
     if: github.ref_type != 'tag'
-    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@57ef715e70c4164219f8d8586d0cfdfe9a431e14
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-build.yaml@fde6172aa5ec02683c3dcbec30170a745381d330
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
       id-token: write
       attestations: write
-    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@57ef715e70c4164219f8d8586d0cfdfe9a431e14
+    uses: tinkerglass-org/tinkerglass/.github/workflows/mod-release.yml@fde6172aa5ec02683c3dcbec30170a745381d330

@@ -1,0 +1,202 @@
+/*
+ * mictest's part in dji_glasses: hears the DVR start, stop and tell its time, and passes that on to the
+ * recorder (mic/dvr.c), a process of its own.
+ *
+ * DJI's RecordManager (libapp_util.so) calls setRecordStateByID and recTimeInfoChangeCb through the
+ * library's own GOT. The hooks call DJI's function and note the time; they change nothing and never wait.
+ * N3 fw 01.00.0900: status 1 idle, 2 starting, 3 recording, 4 stopping; the recorder that makes the
+ * background clips has another id than getGogglesRecordID's.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-or-later
+ */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <time.h>
+
+#include "tg.h"
+#include "tg_sym.h"
+#include "tg_mictest_contract.h"
+#include "../mic/event.h"
+#include "slots.h"
+
+TG_MOD("mictest");
+#define EXPORT __attribute__((visibility("default")))
+
+enum { ST_IDLE = 1, ST_STARTING, ST_RECORDING, ST_STOPPING };
+
+static const tg_host *H;
+static const tg_display_api *g_display;
+static int g_pipe[2] = { -1, -1 };
+static void (*real_state)(void *, int, int);
+static void (*real_time)(void *, int, int64_t, int64_t);
+static int (*goggles_id)(void *);
+
+static void tell(int kind, int ms) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    const event_t e = { t.tv_sec * 1000000000LL + t.tv_nsec, kind, ms };
+    const int err = errno;
+    if (write(g_pipe[1], &e, sizeof e) < 0) { /* full: the worker is stuck, the UI is not to be */ }
+    errno = err;
+}
+
+static void hook_state(void *self, int id, int status) {
+    if (real_state) real_state(self, id, status);
+    if (id != goggles_id(self)) return;
+    if (status == ST_STARTING || status == ST_RECORDING) tell(EV_START, 0);
+    else tell(status == ST_STOPPING ? EV_STOP : EV_IDLE, 0);
+}
+
+/* media_rec_time_info: two 64-bit numbers, both the DVR's time in ms */
+static void hook_time(void *self, int id, int64_t ms, int64_t ms2) {
+    if (real_time) real_time(self, id, ms, ms2);
+    if (id == goggles_id(self)) tell(EV_TIME, (int)ms);
+}
+
+/* ---- awake (UI thread; as the qol mod's) ---- */
+
+enum { IDLE_ACTIVE = 0, IDLE_SCREENSAVER = 1, IDLE_BUSY = 3, IDLE_AWAY = 4 };
+static struct {
+    void *idle, *cls;
+    void *(*object)(void *, void *);
+    int (*state)(void *), (*reason)(void *);
+    void (*busy)(void *), (*leave)(void *);
+    int held;                                   /* UI thread */
+} A;
+
+static void awake_cb(void *want) {
+    if (!want && !A.held) return;
+    void *o = A.object(A.idle, A.cls);
+    if (!o) return;
+    const int st = A.state(o);
+    if (want && (st == IDLE_ACTIVE || st == IDLE_SCREENSAVER || st == IDLE_AWAY)) A.busy(o);
+    else if (!want && st == IDLE_BUSY && !(A.reason(o) & 0xff)) A.leave(o);
+    A.held = want != NULL;
+}
+
+static void awake(int want) { if (g_display && A.busy) g_display->ui_post(awake_cb, want ? (void *)1 : NULL); }
+
+static void awake_init(void) {
+    A.idle = tg_sym("DuPowerManagementgIdleManager");
+    A.cls = tg_sym("__vmt_DuPowerManagementIdleManager");
+    *(void **)&A.object = tg_sym("EwGetAutoObject");
+    *(void **)&A.state = tg_sym("MxPowerManagementIdleManager_OnGetState");
+    *(void **)&A.reason = tg_sym("MxPowerManagementIdleManager_Busy");
+    *(void **)&A.leave = tg_sym("MxPowerManagementIdleManager_onLeaveBusy");
+    if (A.idle && A.cls && A.object && A.state && A.reason && A.leave) *(void **)&A.busy = tg_sym("MxPowerManagementIdleManager_onBecomeBusy");
+}
+
+/* ---- the worker ---- */
+
+/* Starts the recorder, not as our child and without our preloads: the fd of its stdin, or -1 */
+static int recorder(void) {
+    extern char **environ;
+    static char *env[256], data[300], bin[300] = TG_DVR_BIN;
+    int n = 0, in[2];
+#ifdef TG_HOST
+    if (getenv("MICTEST_BIN")) snprintf(bin, sizeof bin, "%s", getenv("MICTEST_BIN"));
+#endif
+    for (int i = 0; environ[i] && n < 254; i++)
+        if (strncmp(environ[i], "LD_PRELOAD=", 11) && strncmp(environ[i], "TG_DATA_DIR=", 12)) env[n++] = environ[i];
+    memcpy(data, "TG_DATA_DIR=", 12);
+    if (H->path(TG_PATH_KIND_DATA, NULL, data + 12, sizeof data - 12) < 0 || pipe2(in, O_CLOEXEC) < 0) return -1;
+    env[n++] = data;
+    env[n] = NULL;
+    char *argv[] = { bin, (char *)"dvr", NULL };
+    const pid_t pid = fork();
+    if (pid == 0) {
+        if (fork() != 0) _exit(0);
+        setsid();
+        dup2(in[0], 0);
+        const int nul = open("/dev/null", O_RDWR);
+        if (nul >= 0) { dup2(nul, 1); dup2(nul, 2); }
+        for (int fd = 3; fd < 1024; fd++) close(fd);            /* the UI's devices */
+        execve(bin, argv, env);
+        _exit(127);
+    }
+    close(in[0]);
+    if (pid < 0) { close(in[1]); return -1; }
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+    fcntl(in[1], F_SETFL, O_NONBLOCK);
+    return in[1];
+}
+
+static int wanted(void) {
+    char v[8] = "";
+    return H->cfg_get(NULL, "with_dvr", v, sizeof v) > 0 && v[0] == '1';
+}
+
+static int patch(void) {
+    if (!goggles_id) *(void **)&goggles_id = tg_sym("_ZN13RecordManager18getGogglesRecordIDEv");
+    if (!goggles_id) return 0;
+    gs_slot s[] = {
+        { "_ZN13RecordManager18setRecordStateByIDE21media_rec_record_id_e25media_rec_record_status_e", (void *)hook_state, (void **)&real_state },
+        { "_ZN13RecordManager19recTimeInfoChangeCbE21media_rec_record_id_e19media_rec_time_info", (void *)hook_time, (void **)&real_time },
+    };
+    gs_patch p = { TG_DVR_APP_UTIL, s, 2, 0 };
+    dl_iterate_phdr(gs_patch_cb, &p);
+    return p.patched;
+}
+
+static void *worker(void *arg) {
+    (void)arg;
+    /* a recorder that ended leaves a pipe without a reader */
+    sigset_t pipe_sig;
+    sigemptyset(&pipe_sig);
+    sigaddset(&pipe_sig, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_sig, NULL);
+    for (int i = 0; i < 100 && !tg_sym("_ZN13RecordManager18getGogglesRecordIDEv"); i++) usleep(100000);
+    const int n = patch();
+    g_display = H->service_get(TG_SERVICE_DISPLAY, 2);
+    awake_init();
+    TG_LOG(H, n == 2 ? TG_INFO : TG_WARN, "DVR events: %d/2 hooks, awake=%d", n, A.busy && g_display);
+    if (!n) return NULL;
+    int to = -1, rolling = 0;                   /* rolling: the DVR records, with our recorder or without */
+    for (;;) {
+        struct pollfd p = { g_pipe[0], POLLIN, 0 };
+        event_t e;
+        if (poll(&p, 1, to >= 0 && rolling ? 1000 : -1) == 0) { awake(1); continue; }
+        if (read(g_pipe[0], &e, sizeof e) != (ssize_t)sizeof e) continue;
+        if (e.kind == EV_START) {
+            if (rolling) continue;
+            rolling = 1;
+            if (to >= 0) close(to);
+            to = wanted() ? recorder() : -1;
+            if (to >= 0) awake(1);
+            else if (wanted()) TG_LOG(H, TG_ERROR, "the recorder could not be started: %s", strerror(errno));
+        }
+        if (to >= 0 && write(to, &e, sizeof e) < 0 && errno != EAGAIN) {
+            TG_LOG(H, TG_WARN, "the recorder is gone: %s", strerror(errno));
+            close(to);
+            to = -1;
+            awake(0);
+        }
+        if (e.kind == EV_STOP || e.kind == EV_IDLE) {
+            if (rolling) awake(0);
+            rolling = 0;
+        }
+        if (e.kind == EV_IDLE && to >= 0) { close(to); to = -1; }
+    }
+    return NULL;
+}
+
+EXPORT int tg_mod_init(const tg_host *host) {
+    H = host;
+    if (pipe2(g_pipe, O_CLOEXEC | O_NONBLOCK) < 0) return -1;
+    pthread_t th;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    const int r = pthread_create(&th, &a, worker, NULL);
+    pthread_attr_destroy(&a);
+    return r ? -1 : 0;
+}
