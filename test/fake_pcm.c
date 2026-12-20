@@ -1,7 +1,8 @@
 /* A pretended ALSA capture device (linked with --wrap=ioctl,--wrap=read,--wrap=close): stereo 24 bit only, as the DJI Mic
  * receiver, in real time. Refuses the ioctls DJI's SELinux policy refuses: read() starts the capture.
  * FAKE_PCM: tone, silence, gone (vanishes after 1 s), stall;
- * click: silence but for 2 ms at the monotonic times (s) of FAKE_CLICKS, and gone between the two of FAKE_AWAY. */
+ * click: silence but for 2 ms at the monotonic times (s) of FAKE_CLICKS, and gone between the two of FAKE_AWAY.
+ * FAKE_PPM: the receiver's clock this much fast (its samples come that much quicker than 48 kHz). */
 #include <errno.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -47,14 +48,15 @@ ssize_t __wrap_read(int fd, void *buf, size_t n) {
     double from, to;
     if (getenv("FAKE_AWAY") && sscanf(getenv("FAKE_AWAY"), "%lf,%lf", &from, &to) == 2 && now() > from && now() < to) { errno = ENODEV; return -1; }
     if (!strcmp(mode, "gone") && now() - t0 > 1) { errno = ENODEV; return -1; }
-    size_t have = !strcmp(mode, "stall") ? 0 : (size_t)((now() - t0) * 48000) - given;
+    const double rate = 48000 * (1 + (getenv("FAKE_PPM") ? atof(getenv("FAKE_PPM")) : 0) / 1e6);
+    size_t have = !strcmp(mode, "stall") ? 0 : (size_t)((now() - t0) * rate) - given;
     if (!have) { errno = EAGAIN; return -1; }
     if (have > n / 6) have = n / 6;
     uint8_t *p = buf;
     for (size_t i = 0; i < have * 2; i++, p += 3) {       /* a square wave at half of full scale (-6 dB) */
         int32_t v = 0;
         if (!strcmp(mode, "click")) {
-            const double at = t0 + (double)(given + i / 2) / 48000;
+            const double at = t0 + (double)(given + i / 2) / rate;
             for (const char *c = getenv("FAKE_CLICKS"); c; c = strchr(c, ',') ? strchr(c, ',') + 1 : NULL)
                 if (at >= atof(c) && at < atof(c) + 0.002) v = 0x400000;
         } else v = strcmp(mode, "silence") ? (((given + i / 2) / 48) % 2 ? 0x400000 : -0x400000) : 0;

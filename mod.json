@@ -2,11 +2,11 @@
   "$schema": "https://tinkerglass.org/contract/mod.schema.json",
   "schema": 3,
   "sdk": "^1.5.0",
-  "id": "mictest",
-  "name": "Mic test",
-  "version": "0.2.3",
-  "summary": "Records a USB microphone receiver, alone or along with the DVR, to WAV files.",
-  "description": "A hardware test: sound for the DVR from a USB audio receiver (such as the DJI Mic's) on the Goggles N3. While the DVR records and a receiver is plugged into the goggles, it records the sound to a WAV file whose beginning is the beginning of the video, next to the video on the SD card where it can, and keeps the goggles awake meanwhile. The video file itself stays without sound. Record mic records 10 seconds without the DVR.",
+  "id": "zoladkow_dvraudio",
+  "name": "DVR Audio",
+  "version": "0.3.0",
+  "summary": "Records a USB microphone receiver along with the DVR, to a WAV file next to each video.",
+  "description": "Sound for the DVR from a USB audio receiver (such as the DJI Mic's). While the DVR records and a receiver is plugged into the goggles, the sound goes to a WAV file next to the video on the SD card, beginning where the video begins and played at the video's speed; the goggles are kept awake meanwhile. The video itself is not changed: put the two together on a PC. The menu entry tests the microphone and tells how the last recording went.",
   "authors": [
     {
       "name": "zoladkow",
@@ -20,11 +20,15 @@
   "requires": {
     "core.display": "^1.1.0"
   },
+  "conflicts": {
+    "mictest": ">=0.0.0"
+  },
   "maturity": "alpha",
   "default": false,
   "capabilities": [
-    "records sound from a USB audio receiver whenever the DVR records (setting, on by default) or when OK is pressed, and saves it on the SD card or the goggles",
+    "records sound from a USB audio receiver whenever the DVR records (setting, on by default) or when OK is pressed in its menu, and saves it on the SD card or the goggles",
     "listens to the DVR's start, stop and time in dji_glasses, without changing them",
+    "reads the analog mod's status to tell analog recordings from O4 ones",
     "keeps DJI's idle manager awake while it records with the DVR"
   ],
   "build": {
@@ -34,10 +38,10 @@
       ]
     },
     "bins": {
-      "mictest": {
+      "rec": {
         "src": [
-          "mic/mic.c",
-          "mic/dvr.c"
+          "rec/main.c",
+          "rec/record.c"
         ],
         "use": [
           "ui"
@@ -47,11 +51,11 @@
   },
   "menu": [
     {
-      "label": "Record mic",
-      "subtitle": "10 seconds from a USB receiver",
-      "run": "mictest",
+      "label": "DVR Audio",
+      "subtitle": "Microphone test and the last recording",
+      "run": "rec",
       "kind": "app",
-      "page_label": "Record mic",
+      "page_label": "DVR Audio",
       "priority": 410
     }
   ],
@@ -61,11 +65,11 @@
       "label": "Record with the DVR",
       "default": true,
       "live": true,
-      "help": "While the DVR records and a USB receiver is plugged in, its sound is saved as a WAV file that begins with the video. Applies from the next recording."
+      "help": "While the DVR records and a USB receiver is plugged in, its sound is saved as a WAV file next to the video. Applies from the next recording."
     }
   },
   "links": {
-    "source": "https://github.com/zoladkow/tinkerglass-mod-mictest",
-    "issues": "https://github.com/zoladkow/tinkerglass-mod-mictest/issues"
+    "source": "https://github.com/zoladkow/tinkerglass-mod-dvraudio",
+    "issues": "https://github.com/zoladkow/tinkerglass-mod-dvraudio/issues"
   }
 }

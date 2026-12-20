@@ -1,34 +1,76 @@
-# Mic test (`mictest`)
+# DVR Audio (`zoladkow_dvraudio`)
 
-A hardware test for the Goggles N3 (fw `01.00.0900`): sound for the DVR from a USB audio receiver such as the DJI Mic's.
-DJI's recorder writes video only; this mod saves the sound as a WAV file beside it and does not touch the video.
+Sound for the DVR of DJI goggles, from a USB audio receiver such as the DJI Mic's. DJI's recorder writes video only;
+this mod saves the sound as a WAV file next to each video, beginning where the video begins and playing at its speed.
+The video itself is not changed.
 
 - **With the DVR** (setting `with_dvr`, on): while the DVR records and a receiver is plugged into the goggles, its sound
-  is recorded and the goggles are kept awake. The file begins where the video begins and is saved next to it as
-  `DJI_nnnn.WAV`, or in `/data/tinkerglass/data/mictest/` when the card can't be written.
-- **Record mic** (the menu entry): 10 seconds without the DVR; also shows how the last recording with the DVR went.
-
-Put the two together without re-encoding the video:
-
-    ffmpeg -i DJI_0097.MOV -i DJI_0097.WAV -map 0:v -map 1:a -c:v copy -c:a aac -ar 48000 -shortest out.mov
+  is recorded and the goggles are kept awake. It is saved next to the video as `DJI_nnnn.WAV`, or kept on the goggles
+  (`/data/tinkerglass/data/zoladkow_dvraudio/`) when the card can't take it.
+- **DVR Audio** (the menu entry): tests the microphone (10 seconds, with its level), and tells how the last recording
+  with the DVR went. The test is saved in `DVRAUDIO/` on the card.
 
 The goggles have one USB port: with a PC connected there is no receiver.
+
+## Putting sound and video together
+
+On a PC, without re-encoding the video:
+
+    ffmpeg -i DJI_0105.MOV -i DJI_0105.WAV -map 0:v -map 1:a -c:v copy -c:a aac -ar 48000 -shortest DJI_0105-sound.mov
+
+`-ar 48000` matters: the WAV's own sample rate is what keeps it in step with the video (below), and is rarely exactly
+48000.
+
+## How it stays in sync
+
+- **Start.** DJI says "recording" up to 1.9 s before the video's first picture, so the beginning is taken from the
+  DVR's own time, which DJI tells every half second. A picture reaches the video later than its sound: 95 ms with an O4
+  air unit, 65 ms with the analog mod (`contract.json`, `sync`). Which of the two it is, the analog mod's status says.
+- **Speed.** The WAV's sample rate is set so it lasts exactly as long as the video. Two things differ from 48 kHz:
+  - the video: DJI writes 29.97 fps O4 recordings as 30 fps, which then play 0.1 % fast. The video's length against
+    the time it took tells by how much; this also covers recordings that change frame rate partway (O4's low-power
+    state, while disarmed, sends 30 fps; armed, 60) and those the analog mod retimes after the stop.
+  - the receiver's clock, 100 ppm fast against the goggles' on the one tested: measured from the sound itself
+    over at least 2 minutes without a gap.
+- A recording DJI splits into several files gets one WAV, named after the first.
+- The WAV's header is kept up to date while recording: after a power cut the file plays, and the next recording saves
+  it as `DVRAUDIO/dvr-recovered-<date>.WAV` on the card. One cut off in its first 10 seconds begins 2 s before the video.
 
 ## State
 
 | | |
 |---|---|
-| Recording from the DJI Mic receiver | validated on one N3, 2026-12-20 (two 10 s takes without gaps) |
-| DVR events, the copy to an exFAT card | validated on one N3, 2026-12-20 (two recordings, 17 and 21 s) |
-| Alignment | measured there with claps: the sound was 67 to 122 ms early, which `video_late_ms` now makes up for; validated with 0.2.1 (the start of a 312 s recording is within a frame) |
-| Staying in sync | The mod compares the video's length with the time it took: "30 fps" videos were taken at 29.97 and play 0.1 % fast (measured with claps over 312 s), so their sound is marked 48048 Hz; those of the analog mod, which corrects their frame times to 59.94 itself after the stop, keep 48000 Hz. The rule picks correctly for five recordings made before it (15 to 312 s); a recording made with it is still to be checked |
+| Goggles N3 (fw `01.00.0900`), DJI Mic receiver (2ca3:4011), exFAT card | 0.2.3 (as `mictest`), on one N3, 2026-12-20: three recordings with sound of 1 to 8 min, analog and O4, without a gap; keep-awake with the goggles lying still for over a minute |
+| Sync | measured on those with 26 claps: within 30 ms at the start; by the end the picture was 30 ms (O4, 8 min) and 70 ms (analog, 5 min) ahead. This version's exact speed and receiver clock are built to remove most of that: **to be checked on the goggles** |
+| Analog offset (65 ms) | from three claps in one recording: **to be confirmed** |
+| Not tested | this version on the goggles; O4 at 60 fps all through (a flight); recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other receivers; the Goggles 3 |
+
+## Goggles 3 and tinkerglass versions
+
+The code doesn't ask which goggles it runs on: what differs between models and tinkerglass versions is in
+[`platform.h`](platform.h), marked "tinkerglass #238", and values are in [`contract.json`](contract.json), the same for
+every model. Built against tinkerglass `main` (Goggles 3) it compiles; `mod.json` lists only the Goggles N3 (`zv300`)
+until it has been tried on a Goggles 3, where it's unknown whether the USB port takes a receiver.
+
+## Other recorders
+
+The sound recorder (`rec/record.c`) knows nothing of DJI. A source tells it when a video starts and stops and,
+optionally, the video's own time, in the messages of [`rec/event.h`](rec/event.h); DJI's DVR is one source
+([`ui/hook.c`](ui/hook.c)). Another mod's recorder could be another: start this mod's program as `rec dvr` and send
+the same messages on its stdin. Not done yet, and to do first: a message that names the video file, for recorders
+that don't write to DCIM, and one shared receiver for two recordings at once. Until a second source uses it this is not
+a stable interface.
 
 ## Building
 
-It needs tinkerglass with Goggles N3 support (SDK 1.5), until it is merged the branch of
-[tinkerglass#238](https://github.com/tinkerglass-org/tinkerglass/pull/238). With this repository in `mods-external/mictest`:
+The Goggles N3 build needs tinkerglass with Goggles N3 support: until it is merged, the branch of
+[tinkerglass#238](https://github.com/tinkerglass-org/tinkerglass/pull/238). With this repository in
+`mods-external/dvraudio`:
 
-    ./tg dev pack --dir=mods-external/mictest --platform=zv300
+    ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests: from a tinkerglass checkout with this mod in `mods-external/mictest` (as a link: with `NODE_PRESERVE_SYMLINKS=1
-NODE_PRESERVE_SYMLINKS_MAIN=1`), `tsx --test --test-concurrency=1 mods-external/mictest/test/*.test.ts`.
+Tests (24): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+`NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
+`tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
+
+This mod was called `mictest` up to 0.2.3; it conflicts with it, so remove that one first.

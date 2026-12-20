@@ -1,23 +1,23 @@
 // The Record mic program against a pretended receiver.
-// Run: from a tinkerglass checkout with this mod in mods-external/mictest: tsx --test mods-external/mictest/test/mic.test.ts
+// Run: from a tinkerglass checkout with this mod in mods-external/dvraudio: tsx --test mods-external/dvraudio/test/mic.test.ts
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tmpDir } from "../../../host/leftovers.ts";
 import { linuxC } from "../../../host/testing.ts";
 
 const { after, before, test } = linuxC;
-const REPO = process.cwd(), MOD = resolve(REPO, "mods-external/mictest");
-const TMP = tmpDir("mictest-"), BIN = join(TMP, "mic");
+const REPO = process.cwd(), MOD = resolve(REPO, "mods-external/dvraudio");
+const TMP = tmpDir("dvraudio-"), BIN = join(TMP, "mic");
 
 before(() => {
   const ui = join(REPO, "device/lib/ui"), common = join(REPO, "device/runtime/common");
   execFileSync("cc", ["-O1", "-Wall", "-Wextra", "-std=gnu11", "-DTG_HOST", "-Wl,--wrap=ioctl,--wrap=read,--wrap=close",
     ...[join(MOD, "gen"), join(REPO, "device/sdk"), common, ui].flatMap((d) => ["-I", d]), "-o", BIN,
-    join(MOD, "mic/mic.c"), join(MOD, "mic/dvr.c"), join(MOD, "test/fake_pcm.c"), join(ui, "ui.c"), join(ui, "draw.c"), join(common, "tgc.c"),
+    join(MOD, "rec/main.c"), join(MOD, "rec/record.c"), join(MOD, "test/fake_pcm.c"), join(ui, "ui.c"), join(ui, "draw.c"), join(common, "tgc.c"),
     "-lm", "-lpthread"], { stdio: "inherit" });
 });
 after(() => rmSync(TMP, { recursive: true, force: true }));
@@ -25,9 +25,11 @@ after(() => rmSync(TMP, { recursive: true, force: true }));
 type Take = { wav: Buffer | null; log: string };
 
 /** Sends each key after its wait (ms); the saved WAV and the log. */
-async function record(mode: string, keys: [number, string][], card = true): Promise<Take> {
-  const root = join(TMP, `${mode}${card}`), data = join(root, "out"), log = join(root, "data/tinkerglass/log");
+async function record(mode: string, keys: [number, string][], card = true, sd = false): Promise<Take> {
+  const root = join(TMP, `${mode}${card}${sd}`), data = join(root, "out"), log = join(root, "data/tinkerglass/log");
+  const mine = join(root, "mnt/media_rw/sdcard0", JSON.parse(readFileSync(join(MOD, "contract.json"), "utf8")).mic.sd_dir);
   for (const d of [data, log, join(root, "data/tinkerglass/run/display")]) mkdirSync(d, { recursive: true });
+  if (sd) mkdirSync(join(root, "mnt/media_rw/sdcard0"), { recursive: true });
   if (card) {
     mkdirSync(join(root, "proc/asound/card1"), { recursive: true });
     mkdirSync(join(root, "dev/snd"), { recursive: true });
@@ -35,12 +37,12 @@ async function record(mode: string, keys: [number, string][], card = true): Prom
     writeFileSync(join(root, "dev/snd/pcmC1D0c"), "");
   }
   const p = spawn(BIN, [], { stdio: ["pipe", "inherit", "inherit"], env: { ...process.env, FAKE_PCM: mode, TG_ROOT: root, TG_DATA_DIR: data,
-    TG_UI_KEYS: "-", TG_UI_FONTS: join(REPO, "device/lib/ui/font"), TG_UI_DUMP: process.env.MICTEST_DUMP ? join(process.env.MICTEST_DUMP, `${mode}${card}-%03d.ppm`) : "" } });
+    TG_UI_KEYS: "-", TG_UI_FONTS: join(REPO, "device/lib/ui/font"), TG_UI_DUMP: process.env.DVRAUDIO_DUMP ? join(process.env.DVRAUDIO_DUMP, `${mode}${card}-%03d.ppm`) : "" } });
   const exit = once(p, "exit");
   for (const [ms, key] of keys) { await sleep(ms); p.stdin.write(`${key}\n`); }
   assert.equal((await exit)[0], 0);
-  const files = readdirSync(data);
-  return { wav: files.length ? readFileSync(join(data, files[0])) : null, log: readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join("") };
+  const dir = sd ? mine : data, files = existsSync(dir) ? readdirSync(dir) : [];
+  return { wav: files.length ? readFileSync(join(dir, files[0])) : null, log: readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join("") };
 }
 
 const seconds = (wav: Buffer) => (wav.length - 44) / (48000 * 6);
@@ -74,4 +76,10 @@ test("no sound arriving ends the recording and saves nothing", async () => {
 
 test("without a receiver OK records nothing", async () => {
   assert.equal((await record("tone", [[300, "OK"], [300, "BACK"]], false)).wav, null);
+});
+
+test("with an SD card the test goes to the mod's own folder on it", async () => {
+  const { wav, log } = await record("tone", [[300, "OK"], [11_000, "BACK"]], true, true);
+  assert.ok(wav && seconds(wav) === 10, log);
+  assert.match(log, /Saved on the SD card as DVRAUDIO\/mic-\d{8}-\d{6}\.wav/);
 });

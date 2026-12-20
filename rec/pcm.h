@@ -1,6 +1,6 @@
 /* The USB receiver's ALSA capture device. SPDX-License-Identifier: AGPL-3.0-or-later */
-#ifndef MICTEST_PCM_H
-#define MICTEST_PCM_H
+#ifndef DVRAUDIO_PCM_H
+#define DVRAUDIO_PCM_H
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -9,7 +9,7 @@
 #include <unistd.h>
 #include <sound/asound.h>
 
-#include "tg_mictest_contract.h"
+#include "tg_zoladkow_dvraudio_contract.h"
 #include "tgc.h"
 
 /* The first USB sound card that records: its number, or -1 */

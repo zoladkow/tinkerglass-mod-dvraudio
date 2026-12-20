@@ -1,6 +1,6 @@
 /*
- * mictest's part in dji_glasses: hears the DVR start, stop and tell its time, and passes that on to the
- * recorder (mic/dvr.c), a process of its own.
+ * DVR Audio's part in dji_glasses: DJI's DVR as a source for the sound recorder (rec/event.h). Hears the DVR
+ * start, stop and tell its time, and passes that on to the recorder (rec/record.c), a process of its own.
  *
  * DJI's RecordManager (libapp_util.so) calls setRecordStateByID and recTimeInfoChangeCb through the
  * library's own GOT. The hooks call DJI's function and note the time; they change nothing and never wait.
@@ -23,12 +23,13 @@
 #include <time.h>
 
 #include "tg.h"
-#include "tg_sym.h"
-#include "tg_mictest_contract.h"
-#include "../mic/event.h"
+#include "tg_contract.h"
+#include "tg_zoladkow_dvraudio_contract.h"
+#include "../rec/event.h"
+#include "../platform.h"
 #include "slots.h"
 
-TG_MOD("mictest");
+TG_MOD("zoladkow_dvraudio");
 #define EXPORT __attribute__((visibility("default")))
 
 enum { ST_IDLE = 1, ST_STARTING, ST_RECORDING, ST_STOPPING };
@@ -40,10 +41,10 @@ static void (*real_state)(void *, int, int);
 static void (*real_time)(void *, int, int64_t, int64_t);
 static int (*goggles_id)(void *);
 
-static void tell(int kind, int ms) {
+static void tell(int kind, int value) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
-    const event_t e = { t.tv_sec * 1000000000LL + t.tv_nsec, kind, ms };
+    const event_t e = { t.tv_sec * 1000000000LL + t.tv_nsec, kind, value };
     const int err = errno;
     if (write(g_pipe[1], &e, sizeof e) < 0) { /* full: the worker is stuck, the UI is not to be */ }
     errno = err;
@@ -97,14 +98,35 @@ static void awake_init(void) {
 
 /* ---- the worker ---- */
 
+/*
+ * Analog or O4: the analog mod says whether it shows a picture (its analog.status, in a folder the platform names).
+ * Not an interface it promises: anything else counts as O4. A status left by a service that died says the
+ * same, so a crash of the analog service can make one recording use analog's lateness.
+ */
+static int source(void) {
+    char p[300] = TG_PATH_ANALOG_DIR "/analog.status", t[24] = "";
+#ifdef TG_HOST
+    if (getenv("DVRAUDIO_ANALOG_STATUS")) snprintf(p, sizeof p, "%s", getenv("DVRAUDIO_ANALOG_STATUS"));
+#endif
+    const int fd = open(p, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return SRC_O4;
+    const ssize_t n = read(fd, t, sizeof t - 1);
+    close(fd);
+    if (n <= 0) return SRC_O4;
+    return !strncmp(t, "state=viewing\n", 14) || !strncmp(t, "state=live\n", 11) ? SRC_ANALOG : SRC_O4;
+}
+
 /* Starts the recorder, not as our child and without our preloads: the fd of its stdin, or -1 */
 static int recorder(void) {
     extern char **environ;
-    static char *env[256], data[300], bin[300] = TG_DVR_BIN;
+    static char *env[256], data[300], bin[600], files[300];
     int n = 0, in[2];
+    if (H->path(TG_PATH_KIND_FILES, NULL, files, sizeof files) < 0) files[0] = 0;
 #ifdef TG_HOST
-    if (getenv("MICTEST_BIN")) snprintf(bin, sizeof bin, "%s", getenv("MICTEST_BIN"));
+    if (getenv("DVRAUDIO_BIN")) snprintf(bin, sizeof bin, "%s", getenv("DVRAUDIO_BIN"));
+    else
 #endif
+    if (pf_program(files, H->mod_id, TG_DVR_BIN, bin, sizeof bin) < 0) { errno = ENOENT; return -1; }
     for (int i = 0; environ[i] && n < 254; i++)
         if (strncmp(environ[i], "LD_PRELOAD=", 11) && strncmp(environ[i], "TG_DATA_DIR=", 12)) env[n++] = environ[i];
     memcpy(data, "TG_DATA_DIR=", 12);
@@ -171,6 +193,8 @@ static void *worker(void *arg) {
             rolling = 1;
             if (to >= 0) close(to);
             to = wanted() ? recorder() : -1;
+            e.value = source();
+            if (to >= 0) TG_LOG(H, TG_INFO, "the DVR starts: %s", e.value == SRC_ANALOG ? "analog" : "O4");
             if (to >= 0) awake(1);
             else if (wanted()) TG_LOG(H, TG_ERROR, "the recorder could not be started: %s", strerror(errno));
         }

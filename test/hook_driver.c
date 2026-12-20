@@ -25,7 +25,7 @@ static const tg_display_api display = { .ui_post = post };
 static const void *service(const char *n, int v) { (void)n; (void)v; return &display; }
 
 int main(void) {
-    const tg_host h = { .sdk = TG_SDK_VERSION, .mod_id = "mictest", .log = say, .cfg_get = cfg, .path = path, .service_get = service };
+    const tg_host h = { .sdk = TG_SDK_VERSION, .mod_id = "zoladkow_dvraudio", .log = say, .cfg_get = cfg, .path = path, .service_get = service };
     if (tg_mod_init(&h)) return 1;
     char l[64], k;
     int id;

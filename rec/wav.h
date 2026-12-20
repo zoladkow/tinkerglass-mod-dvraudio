@@ -1,6 +1,6 @@
 /* WAV header and levels. SPDX-License-Identifier: AGPL-3.0-or-later */
-#ifndef MICTEST_WAV_H
-#define MICTEST_WAV_H
+#ifndef DVRAUDIO_WAV_H
+#define DVRAUDIO_WAV_H
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

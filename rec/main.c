@@ -1,9 +1,9 @@
 /*
- * mictest — records 10 seconds from a USB microphone receiver to a WAV file.
+ * DVR Audio's program. From the menu: the microphone test, 10 seconds from a USB receiver to a WAV file, and how the
+ * last recording with the DVR went. Started with "dvr": the recorder that runs beside a video (record.c).
  *
- * Talks to the kernel's ALSA device itself. The sound stays in RAM until the recording ends. The
- * goggles have one USB port: with a PC connected there is no receiver, and when they sleep it goes away.
- * Started with "dvr" it is the recorder that runs beside the DVR (dvr.c).
+ * Talks to the kernel's ALSA device itself. The test's sound stays in RAM until it ends. The goggles have one
+ * USB port: with a PC connected there is no receiver, and when they sleep it goes away.
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -16,12 +16,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "dvr.h"
+#include "record.h"
 #include "pcm.h"
 #include "tg_ui.h"
+#include "../platform.h"
 #include "wav.h"
 
-#define LOG "mictest"
+#define LOG "dvraudio"
 #define LEFT_X 420
 #define BAR_W 1080
 
@@ -92,25 +93,32 @@ static int rec_pump(rec_t *r) {
     return result;
 }
 
+/* On the card's own folder, else on the goggles; `name` says where */
 static int rec_save(rec_t *r, char *name, size_t n) {
+    char file[40], sd[TGC_PATH_MAX], path[TGC_PATH_MAX];
     const char *dir = getenv("TG_DATA_DIR");
-    if (!dir || !*dir) { errno = ENOENT; return -1; }
     time_t t = time(NULL);
     struct tm tm;
     localtime_r(&t, &tm);
-    strftime(name, n, "mic-%Y%m%d-%H%M%S.wav", &tm);
-    char path[TGC_PATH_MAX];
-    tgc_join(path, sizeof path, dir, name);
+    strftime(file, sizeof file, "mic-%Y%m%d-%H%M%S.wav", &tm);
     const size_t data = r->frames * frame_bytes(r);
     wav_header(r->buf, TG_MIC_RATE, r->channels, r->bytes, (uint32_t)data);
+    if (dvr_sd_dir(sd, sizeof sd) == 0) {
+        tgc_join(path, sizeof path, sd, file);
+        if (tgc_write_atomic(path, r->buf, WAV_HEADER + data, 0644) == 0) { snprintf(name, n, "on the SD card as " TG_MIC_SD_DIR "/%s", file); return 0; }
+        tgc_log('W', LOG, "not on the SD card: %s: %s", path, strerror(errno));
+    }
+    if (!dir || !*dir) { errno = ENOENT; return -1; }
+    tgc_join(path, sizeof path, dir, file);
     tgc_mkdirs(dir, 0755);
+    snprintf(name, n, "on the goggles as %s", file);
     return tgc_write_atomic(path, r->buf, WAV_HEADER + data, 0644);
 }
 
 typedef struct { char line[3][160]; int bad; } result_t;
 
 static void finish(rec_t *r, int ended, int err, result_t *res) {
-    char name[64] = "";
+    char name[96] = "";
     const double secs = (double)r->frames / TG_MIC_RATE, peak = r->peak;
     char level[48];
     memset(res, 0, sizeof *res);
@@ -123,7 +131,7 @@ static void finish(rec_t *r, int ended, int err, result_t *res) {
     if (r->frames && rec_save(r, name, sizeof name) < 0) {
         snprintf(res->line[2], sizeof res->line[2], "Not saved: %s", strerror(errno));
         res->bad = 1;
-    } else if (r->frames) snprintf(res->line[2], sizeof res->line[2], "Saved as %s", name);
+    } else if (r->frames) snprintf(res->line[2], sizeof res->line[2], "Saved %s", name);
     tgc_log(res->bad ? 'W' : 'I', LOG, "%s; %s; %s", res->line[0], res->line[1], res->line[2]);
     rec_close(r);
 }
@@ -133,7 +141,7 @@ static void text(tg_ui *ui, int font, int y, const char *s, int role) { tg_ui_te
 static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const result_t *res) {
     char t[160];
     tg_ui_load_palette(ui);
-    tg_ui_message(ui, "Record mic", NULL);
+    tg_ui_message(ui, "DVR Audio", NULL);
     if (r->fd >= 0) {
         snprintf(t, sizeof t, "Recording: %.0f s left", ceil((double)(r->want - r->frames) / TG_MIC_RATE));
         text(ui, TG_FONT_STRONG, 300, t, TG_PAL_TEXT);
@@ -147,7 +155,7 @@ static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const
         if (card >= 0) snprintf(t, sizeof t, "Receiver found (%s)", usbid);
         else snprintf(t, sizeof t, "No USB receiver found");
         text(ui, TG_FONT_STRONG, 300, t, TG_PAL_TEXT);
-        text(ui, TG_FONT_BODY, 370, card >= 0 ? "OK records 10 seconds" : "Unplug the PC and plug the receiver into the goggles", TG_PAL_MUTED);
+        text(ui, TG_FONT_BODY, 370, card >= 0 ? "OK tests the microphone: 10 seconds, with its level" : "Unplug the PC and plug the receiver into the goggles", TG_PAL_MUTED);
         if (res->line[0][0]) {
             tg_ui_text(ui, TG_FONT_STRONG, LEFT_X, 520, res->line[0], res->bad ? TG_UI_DOT_RED : tg_ui_color(ui, TG_PAL_ACCENT));
             text(ui, TG_FONT_BODY, 590, res->line[1], TG_PAL_TEXT);

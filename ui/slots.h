@@ -1,7 +1,7 @@
 /* Takes over functions a loaded library calls through its own GOT. From the qol mod's doubletap.h.
  * SPDX-License-Identifier: AGPL-3.0-or-later */
-#ifndef MICTEST_SLOTS_H
-#define MICTEST_SLOTS_H
+#ifndef DVRAUDIO_SLOTS_H
+#define DVRAUDIO_SLOTS_H
 #include <elf.h>
 #include <link.h>
 #include <stddef.h>
