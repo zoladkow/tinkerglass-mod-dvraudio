@@ -16,6 +16,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "event.h"
 #include "record.h"
 #include "pcm.h"
 #include "tg_ui.h"
@@ -75,7 +76,7 @@ static void rec_reopen(rec_t *r) {
     if (channels != r->channels || bytes != r->bytes) { close(fd); return; }
     r->fd = fd;
     r->burst = 0;
-    tgc_log('I', LOG, "the receiver is back after %.1f s", (double)(tgc_mono_ms() - r->last_ms) / 1000);
+    tgc_log('I', LOG, "the microphone is back after %.1f s", (double)(tgc_mono_ms() - r->last_ms) / 1000);
 }
 
 /* Takes the sound that is there: 1 complete, 0 more to come, -1 ended early (errno). The sound stopping (EPIPE) is a gap:
@@ -93,7 +94,7 @@ static int rec_pump(rec_t *r) {
         if (errno == EPIPE) {
             if (!r->burst++) {
                 r->overruns++;
-                tgc_log('W', LOG, "a gap at %.1f s: the receiver's sound stopped", (double)r->frames / TG_MIC_RATE);
+                tgc_log('W', LOG, "a gap at %.1f s: the microphone's sound stopped", (double)r->frames / TG_MIC_RATE);
             }
             if (r->burst < 20 && ioctl(r->fd, SNDRV_PCM_IOCTL_PREPARE) == 0) continue;   /* the next read starts it again */
             close(r->fd);
@@ -146,10 +147,10 @@ static void finish(rec_t *r, int ended, int err, result_t *res) {
     char level[48];
     memset(res, 0, sizeof *res);
     res->bad = ended < 0 || r->peak == 0;
-    if (ended > 0) snprintf(res->line[0], sizeof res->line[0], r->peak > 0 ? "Sound recorded" : "Only silence: is the transmitter on?");
+    if (ended > 0) snprintf(res->line[0], sizeof res->line[0], r->peak > 0 ? "Sound recorded" : "Only silence: is the microphone on?");
     else if (!ended) snprintf(res->line[0], sizeof res->line[0], "Stopped");
     else snprintf(res->line[0], sizeof res->line[0], "Ended early: %s", err == ETIMEDOUT ? "no sound arrived" :
-                  err == ENODEV || err == EPIPE ? "the receiver went away" : strerror(err));
+                  err == ENODEV || err == EPIPE ? "the microphone went away" : strerror(err));
     snprintf(res->line[1], sizeof res->line[1], "%.1f s, %d channels, %d bits, %s, %d gaps", secs, r->channels, r->bytes * 8, wav_level(level, sizeof level, peak), r->overruns);
     if (r->frames && rec_save(r, name, sizeof name) < 0) {
         snprintf(res->line[2], sizeof res->line[2], "Not saved: %s", strerror(errno));
@@ -157,6 +158,19 @@ static void finish(rec_t *r, int ended, int err, result_t *res) {
     } else if (r->frames) snprintf(res->line[2], sizeof res->line[2], "Saved %s", name);
     tgc_log(res->bad ? 'W' : 'I', LOG, "%s; %s; %s", res->line[0], res->line[1], res->line[2]);
     rec_close(r);
+}
+
+/* Asks the preload to keep the goggles awake (on: again every second) or no longer */
+static void awake(int on) {
+    static int64_t next;
+    const char *run = getenv("TG_RUN_DIR");
+    char p[TGC_PATH_MAX];
+    if (!run || !*run || (size_t)snprintf(p, sizeof p, "%s/" AWAKE_FILE, run) >= sizeof p) return;
+    if (!on) { unlink(p); next = 0; return; }
+    if (tgc_mono_ms() < next) return;
+    next = tgc_mono_ms() + 1000;
+    const int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) { if (write(fd, "1\n", 2) < 0) {} close(fd); }
 }
 
 static void text(tg_ui *ui, int font, int y, const char *s, int role) { tg_ui_text(ui, font, LEFT_X, y, s, tg_ui_color(ui, role)); }
@@ -194,12 +208,12 @@ static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const
         const int w = f <= 0 ? 0 : (int)(f * BAR_W);
         tg_ui_rect(ui, LEFT_X, 400, BAR_W, 40, 0, tg_ui_color(ui, TG_PAL_TILE));
         if (w) tg_ui_rect(ui, LEFT_X, 400, w, 40, 0, tg_ui_color(ui, TG_PAL_ACCENT));
-        text(ui, TG_FONT_BODY, 480, "Speak into the transmitter", TG_PAL_MUTED);
+        text(ui, TG_FONT_BODY, 480, "Speak into the microphone", TG_PAL_MUTED);
     } else {
-        if (card >= 0) snprintf(t, sizeof t, "Receiver found (%s)", usbid);
-        else snprintf(t, sizeof t, "No USB receiver found");
+        if (card >= 0) snprintf(t, sizeof t, "Microphone found (%s)", usbid);
+        else snprintf(t, sizeof t, "No USB microphone found");
         text(ui, TG_FONT_STRONG, 300, t, TG_PAL_TEXT);
-        text(ui, TG_FONT_BODY, 370, card >= 0 ? "OK tests the microphone: 10 seconds, with its level" : "Unplug the PC and plug the receiver into the goggles", TG_PAL_MUTED);
+        text(ui, TG_FONT_BODY, 370, card >= 0 ? "OK tests the microphone: 10 seconds, with its level" : "Unplug the PC and plug a USB microphone or adapter into the goggles", TG_PAL_MUTED);
         if (res->line[0][0]) {
             tg_ui_text(ui, TG_FONT_STRONG, LEFT_X, 520, res->line[0], res->bad ? TG_UI_DOT_RED : tg_ui_color(ui, TG_PAL_ACCENT));
             wrap(ui, TG_FONT_BODY, wrap(ui, TG_FONT_BODY, 590, res->line[1], TG_PAL_TEXT), res->line[2], TG_PAL_TEXT);
@@ -238,7 +252,8 @@ int main(int argc, char **argv) {
         if (recording) {
             const int done = rec_pump(&r);
             const int err = errno;
-            if (done || key == TG_UI_BACK || key == TG_UI_EXIT) finish(&r, done, err, &res);
+            if (done || key == TG_UI_BACK || key == TG_UI_EXIT) { finish(&r, done, err, &res); awake(0); }
+            else awake(1);
             if (key == TG_UI_EXIT) break;
             continue;
         }
@@ -251,6 +266,7 @@ int main(int argc, char **argv) {
             }
         }
     }
+    awake(0);
     tg_ui_close(ui);
     return 0;
 }

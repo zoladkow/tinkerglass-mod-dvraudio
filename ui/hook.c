@@ -19,6 +19,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 
@@ -152,6 +153,15 @@ static int recorder(void) {
     return in[1];
 }
 
+/* the microphone test asks to be kept awake (rec/event.h, AWAKE_FILE) */
+static int asked(void) {
+    char p[400];
+    struct stat s;
+    if (H->path(TG_PATH_KIND_RUN, NULL, p, sizeof p - 8) < 0) return 0;
+    strcat(p, "/" AWAKE_FILE);
+    return stat(p, &s) == 0 && time(NULL) - s.st_mtime <= AWAKE_S;
+}
+
 static int wanted(void) {
     char v[8] = "";
     return H->cfg_get(NULL, "with_dvr", v, sizeof v) > 0 && v[0] == '1';
@@ -182,11 +192,18 @@ static void *worker(void *arg) {
     awake_init();
     TG_LOG(H, n == 2 ? TG_INFO : TG_WARN, "DVR events: %d/2 hooks, awake=%d", n, A.busy && g_display);
     if (!n) return NULL;
-    int to = -1, rolling = 0;                   /* rolling: the DVR records, with our recorder or without */
+    int to = -1, rolling = 0, test = 0;         /* rolling: the DVR records, with our recorder or without */
     for (;;) {
         struct pollfd p = { g_pipe[0], POLLIN, 0 };
         event_t e;
-        if (poll(&p, 1, to >= 0 && rolling ? 1000 : -1) == 0) { awake(1); continue; }
+        if (poll(&p, 1, 1000) == 0) {
+            const int was = test;
+            test = asked();
+            if (test != was) TG_LOG(H, TG_INFO, "the microphone test %s", test ? "keeps the goggles awake" : "no longer keeps them awake");
+            if (test || (to >= 0 && rolling)) awake(1);
+            else if (was) awake(0);
+            continue;
+        }
         if (read(g_pipe[0], &e, sizeof e) != (ssize_t)sizeof e) continue;
         if (e.kind == EV_START) {
             if (rolling) continue;

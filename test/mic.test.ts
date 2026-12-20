@@ -62,19 +62,29 @@ test("silence is told apart from sound", async () => {
   assert.match((await record("silence", [[300, "OK"], [11_000, "BACK"]])).log, /Only silence/);
 });
 
-test("a receiver that goes away leaves what it sent", async () => {
+test("a microphone that goes away leaves what it sent", async () => {
   const { wav, log } = await record("gone", [[300, "OK"], [2000, "BACK"]]);
   assert.ok(wav && seconds(wav) > 0.8 && seconds(wav) < 1.1, log);
-  assert.match(log, /the receiver went away/);
+  assert.match(log, /the microphone went away/);
 });
 
 test("sound that stops for a moment is a gap, and the recording goes on", async () => {
   const t = Number(process.hrtime.bigint()) / 1e9;       // CLOCK_MONOTONIC, as the program
   const { wav, log } = await record("tone", [[300, "OK"], [12_500, "BACK"]], true, false, { FAKE_XRUN: `${t + 2},${t + 2.3}` });
   assert.ok(wav && Math.abs(seconds(wav) - 10) < 0.01, log);
-  assert.match(log, /a gap at 1\.\d s: the receiver's sound stopped/);
-  assert.match(log, /the receiver is back after/);
+  assert.match(log, /a gap at 1\.\d s: the microphone's sound stopped/);
+  assert.match(log, /the microphone is back after/);
   assert.match(log, /Sound recorded; 10\.0 s, .*, 1 gaps/);
+});
+
+test("while it records, it asks for the goggles to be kept awake, and no longer after", async () => {
+  const run = join(TMP, "run-awake");
+  mkdirSync(run, { recursive: true });
+  const seen: boolean[] = [];
+  const take = record("tone", [[300, "OK"], [3000, "BACK"], [2500, "BACK"]], true, false, { TG_RUN_DIR: run });   // records 0.3 to 3.3 s
+  for (const wait of [1200, 1600, 1700]) { await sleep(wait); seen.push(existsSync(join(run, "awake"))); }        // at 1.2, 2.8, 4.5 s
+  await take;
+  assert.deepEqual(seen, [true, true, false]);
 });
 
 test("no sound arriving ends the recording and saves nothing", async () => {
@@ -83,7 +93,7 @@ test("no sound arriving ends the recording and saves nothing", async () => {
   assert.match(log, /no sound arrived/);
 });
 
-test("without a receiver OK records nothing", async () => {
+test("without a microphone OK records nothing", async () => {
   assert.equal((await record("tone", [[300, "OK"], [300, "BACK"]], false)).wav, null);
 });
 

@@ -178,7 +178,7 @@ test("a video whose times the analog mod corrects after the stop: its last lengt
   about(r.rate, 48000, 150, r.last + r.err);
 });
 
-test("a recording too short to tell its speed keeps the receiver's", async () => {
+test("a recording too short to tell its speed keeps the microphone's", async () => {
   const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 / 1.02 + EXTRA, speedMs: 30000 });
   assert.equal(r.rate, 48000, r.last + r.err);
   assert.match(r.last, /too short to check the speed/);
@@ -196,7 +196,7 @@ test("a recording DJI split into two files: one WAV named after the first, at th
   assert.match(r.last, /for all its files/);
 });
 
-test("a receiver whose clock runs fast: measured, and the sound slowed to the goggles' time", async () => {
+test("a microphone whose clock runs fast: measured, and the sound slowed to the goggles' time", async () => {
   const r = await dvr({ zero: 0.5, length: 6.5, clicks: [1, 5], ppm: 800, clockMs: 3000, video: 6 + EXTRA });
   about(r.rate, 48038, 15, r.last + r.err);
   near(clicks(r.wav!, r.rate), [1, 5]);
@@ -235,10 +235,10 @@ test("sound that stops for a moment: one gap, logged, the rest in its place", as
   near(clicks(r.wav!), [0.5, 4]);
   assert.match(r.last, /1 gaps/);
   const log = join(r.root, "data/tinkerglass/log");
-  assert.match(readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join(""), /a gap at \d+\.\d s: the receiver's sound stopped/);
+  assert.match(readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join(""), /a gap at \d+\.\d s: the microphone's sound stopped/);
 });
 
-test("a receiver that goes away and comes back: silence between, the rest in its place", async () => {
+test("a microphone that goes away and comes back: silence between, the rest in its place", async () => {
   const r = await dvr({ zero: 0.5, length: 5.5, clicks: [0.5, 2, 4], away: [1.5, 2.5] });
   near(clicks(r.wav!), [0.5, 4]);
   assert.match(r.last, /1 gaps/);
@@ -263,10 +263,10 @@ test("the DVR told no time: kept, and said to be not aligned", async () => {
   assert.match(r.last, /Not aligned/);
 });
 
-test("no receiver: no file, and it says why", async () => {
+test("no microphone: no file, and it says why", async () => {
   const r = await dvr({ zero: 0.3, length: 2, card: false });
   assert.deepEqual([r.sd, r.kept], [[], []]);
-  assert.match(r.last, /Nothing recorded\nNo receiver/);
+  assert.match(r.last, /Nothing recorded\nNo microphone/);
 });
 
 test("switched off, or DJI's background clips: nothing is recorded", async () => {
@@ -275,6 +275,19 @@ test("switched off, or DJI's background clips: nothing is recorded", async () =>
     assert.deepEqual([r.sd, r.kept, r.last], [[], [], ""]);
     assert.match(r.out, /busy=0/);
   }
+});
+
+test("the microphone test's request keeps the goggles awake, and only while it is fresh", async () => {
+  const root = join(TMP, "awake"), data = join(root, "out");
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(data, "awake"), "1\n");
+  const p = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, TG_ROOT: root, DATA: data, DVRAUDIO_BIN: BIN, WITH_DVR: "1" } });
+  let out = "";
+  p.stdout.on("data", (d) => (out += d));
+  await sleep(6500);                                         // fresh for 3 s, then stale
+  p.stdin.end();
+  await once(p, "exit");
+  assert.match(out, /busy=[1-9]\d* left=1/);
 });
 
 test("the goggles' UI ends while recording: what there is is saved", async () => {

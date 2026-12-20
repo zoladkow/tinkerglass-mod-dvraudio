@@ -107,7 +107,7 @@ static void clock_end(int64_t now) {
         for (int i = 0; i < K.nb; i++) { stt += (K.t[i] - mt) * (K.t[i] - mt); stl += (K.t[i] - mt) * (K.lag[i] - ml); }
         const double ppm = stt > 0 ? -stl / stt * 1e6 : 0;      /* samples running ahead: the lateness shrinks */
         if (stt > 0 && fabs(ppm) <= TG_SYNC_CLOCK_MAX_PPM) { K.ppm = ppm; K.best_s = s; K.have = 1; }
-        else tgc_log('W', LOG, "the receiver's clock: %.0f ppm over %.0f s, not believed", ppm, s);
+        else tgc_log('W', LOG, "the microphone's clock: %.0f ppm over %.0f s, not believed", ppm, s);
     }
     K.nb = 0;
 }
@@ -150,8 +150,8 @@ static void pcm_try(void) {
     if (card < 0) return;
     D.pcm = pcm_open(card, &D.channels, &D.bytes, &step);
     D.fresh = 1;
-    if (D.pcm >= 0) tgc_log('I', LOG, "receiver %s, card %d, %d channels, %d bits", id, card, D.channels, D.bytes * 8);
-    else tgc_log('W', LOG, "receiver %s: %s: %s", id, step, strerror(errno));
+    if (D.pcm >= 0) tgc_log('I', LOG, "microphone %s, card %d, %d channels, %d bits", id, card, D.channels, D.bytes * 8);
+    else tgc_log('W', LOG, "microphone %s: %s: %s", id, step, strerror(errno));
 }
 
 static void pcm_take(void) {
@@ -165,7 +165,7 @@ static void pcm_take(void) {
         if (got < 0 && errno == EPIPE) {                /* the sound stopped: what was lost becomes silence */
             if (!D.fresh) {
                 D.gaps++;
-                tgc_log('W', LOG, "a gap at %.1f s: the receiver's sound stopped", (double)D.frames / TG_MIC_RATE);
+                tgc_log('W', LOG, "a gap at %.1f s: the microphone's sound stopped", (double)D.frames / TG_MIC_RATE);
             }
             D.fresh = 1;
             if (++burst >= 20 || ioctl(D.pcm, SNDRV_PCM_IOCTL_PREPARE) < 0) { burst = 0; pcm_drop(); return; }
@@ -173,7 +173,7 @@ static void pcm_take(void) {
         }
         if (got > 0) burst = 0;
         if (got < 0 && errno != EAGAIN) {
-            tgc_log('W', LOG, "the receiver went away at %.1f s: %s", (double)D.frames / TG_MIC_RATE, strerror(errno));
+            tgc_log('W', LOG, "the microphone went away at %.1f s: %s", (double)D.frames / TG_MIC_RATE, strerror(errno));
             if (!D.fresh) D.gaps++;                     /* one that came back without a sound is the same gap */
             pcm_drop();
             return;
@@ -478,7 +478,7 @@ static void save(const char *part, const char *why) {
     const double late = begin < 0 ? -begin : 0;          /* the video ran long before us */
     if (!D.heard || skip >= D.frames) {
         unlink(part);
-        result("Nothing recorded", D.heard ? "The DVR stopped at once" : "No receiver, or no sound from it", why);
+        result("Nothing recorded", D.heard ? "The DVR stopped at once" : "No microphone, or no sound from it", why);
         return;
     }
     /* this recording's files: those after the newest when it began; when the card could not be read then, the newest */
@@ -491,7 +491,7 @@ static void save(const char *part, const char *why) {
         const int64_t end = mono_ns() + TG_DVR_LENGTH_WAIT_MS * 1000000LL;
         for (int i = 0; i < nv; i++) length += settled_seconds(v[i].path, end);
         rate = dvr_rate(K.have ? K.ppm : 0, real, length, &matched);
-        tgc_log('I', LOG, "%s%s: %.3f s, recorded in %.3f s; receiver %+.0f ppm%s: sound at %u Hz", v[0].name, nv > 1 ? " and more" : "",
+        tgc_log('I', LOG, "%s%s: %.3f s, recorded in %.3f s; microphone's clock %+.0f ppm%s: sound at %u Hz", v[0].name, nv > 1 ? " and more" : "",
                 length, real, K.have ? K.ppm : 0, K.have ? "" : " (not measured)", rate);
     }
     if (!rate) rate = dvr_rate(K.have ? K.ppm : 0, 0, 0, &matched);

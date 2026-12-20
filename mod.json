@@ -4,9 +4,9 @@
   "sdk": "^1.6.0",
   "id": "zoladkow_dvraudio",
   "name": "DVR Audio",
-  "version": "0.3.3",
-  "summary": "Records a USB microphone receiver along with the DVR, to a WAV file next to each video.",
-  "description": "Sound for the DVR from a USB audio receiver (such as the DJI Mic's). While the DVR records and a receiver is plugged into the goggles, the sound goes to a WAV file next to the video on the SD card, beginning where the video begins and played at the video's speed; the goggles are kept awake meanwhile. The video itself is not changed: put the two together on a PC. The menu entry tests the microphone and tells how the last recording went.",
+  "version": "0.3.4",
+  "summary": "Records a USB microphone along with the DVR, to a WAV file next to each video.",
+  "description": "Sound for the DVR from a USB microphone, such as the DJI Mic's receiver or a headphone adapter. While the DVR records and a microphone is plugged into the goggles, the sound goes to a WAV file next to the video on the SD card, beginning where the video begins and played at the video's speed; the goggles are kept awake meanwhile. The video itself is not changed: put the two together on a PC. The menu entry tests the microphone and tells how the last recording went.",
   "authors": [
     {
       "name": "zoladkow",
@@ -26,7 +26,7 @@
   "maturity": "alpha",
   "default": false,
   "capabilities": [
-    "records sound from a USB audio receiver whenever the DVR records (setting, on by default) or when OK is pressed in its menu, and saves it on the SD card or the goggles",
+    "records sound from a USB microphone whenever the DVR records (setting, on by default) or when OK is pressed in its menu, and saves it on the SD card or the goggles",
     "listens to the DVR's start, stop and time in dji_glasses, without changing them",
     "reads the analog mod's status to tell analog recordings from O4 ones",
     "keeps DJI's idle manager awake while it records with the DVR"
@@ -65,7 +65,7 @@
       "label": "Record with the DVR",
       "default": true,
       "live": true,
-      "help": "While the DVR records and a USB receiver is plugged in, its sound is saved as a WAV file next to the video. Applies from the next recording."
+      "help": "While the DVR records and a USB microphone is plugged in, its sound is saved as a WAV file next to the video. Applies from the next recording."
     }
   },
   "links": {
