@@ -495,11 +495,12 @@ static void save(const char *part, const char *why) {
              wav_level(level, sizeof level, D.peak / 32767.0), D.gaps, *why ? ", " : "", why);
     const char *src = D.src == SRC_ANALOG ? "analog" : "O4";
     char speed[64];
-    if (matched) snprintf(speed, sizeof speed, "speed of the video (%+.2f %%)", ((double)rate / TG_MIC_RATE - 1) * 100);
+    if (matched) snprintf(speed, sizeof speed, "at the video's speed (%+.2f %%)", ((double)rate / TG_MIC_RATE - 1) * 100);
     else snprintf(speed, sizeof speed, rate && length > 0 && (double)(D.stop - D.origin) / 1e9 - zero < speed_min_ms() / 1000.0 ? "too short to check the speed" : "speed not checked");
     if (!D.ntimes) snprintf(l2, sizeof l2, "Not aligned: the DVR told no time");
     else if (late > 0) snprintf(l2, sizeof l2, "%s: begins %.2f s after the video, %s", src, late, speed);
-    else snprintf(l2, sizeof l2, "%s: aligned, the video began %+.2f s after the start, %s", src, zero - TG_DVR_PAD_MS / 1000.0, speed);
+    else snprintf(l2, sizeof l2, "%s: in sync, %s", src, speed);
+    if (D.ntimes) tgc_log('I', LOG, "the video began %+.2f s after the start", zero - TG_DVR_PAD_MS / 1000.0);
     if (D.write_err) snprintf(l3, sizeof l3, "Incomplete: %s", strerror(D.write_err));
     if (nv > 0) {
         char dir[TGC_PATH_MAX + 128], stem[16];

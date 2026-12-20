@@ -152,7 +152,7 @@ for (const zero of [1.87, 0.04])
     assert.deepEqual([r.sd, r.kept], [["DJI_0013.WAV"], []], r.last + r.err);
     near(clicks(r.wav!), [0.2, 1, 3]);
     assert.ok(Math.abs(r.wav!.length / 48000 - 4.095) < 0.1, `${r.wav!.length / 48000} s`);
-    assert.match(r.last, /loudest 6 dB below maximum, 0 gaps\nO4: aligned, .*\nSaved on the SD card as DJI_0013\.WAV/);
+    assert.match(r.last, /loudest 6 dB below maximum, 0 gaps\nO4: in sync, .*\nSaved on the SD card as DJI_0013\.WAV/);
     assert.match(r.out, /busy=1 left=1/);                       // awake while it records, and only then
     const [, states, times] = /states=(\d+) times=(\d+)/.exec(r.out)!;
     assert.ok(states === "4" && Number(times) > 5, r.out);      // DJI's own functions are still called
@@ -161,8 +161,8 @@ for (const zero of [1.87, 0.04])
 // 4 s from the video's beginning to the stop; DJI's file is video_extra_ms longer than that
 const EXTRA = contract.sync.video_extra_ms_o4 / 1000;
 for (const [what, video, rate, says] of [
-  ["as long as the recording", 4 + EXTRA, 48000, "speed of the video \\([+-]0\\.[0-3]\\d %\\)"],
-  ["2 % short, so it plays 2 % fast", 4 / 1.02 + EXTRA, 48960, "speed of the video \\(\\+[12]\\.\\d\\d %\\)"],
+  ["as long as the recording", 4 + EXTRA, 48000, "at the video's speed \\([+-]0\\.[0-3]\\d %\\)"],
+  ["2 % short, so it plays 2 % fast", 4 / 1.02 + EXTRA, 48960, "at the video's speed \\(\\+[12]\\.\\d\\d %\\)"],
   ["of another length", 9, 48000, "speed not checked"]] as const)
   test(`a video ${what}: about ${rate} Hz`, async () => {
     const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video });
@@ -208,7 +208,7 @@ test("a measurement over less sound than asked for is not used", async () => {
 test("analog: its pictures' own lateness", async () => {
   const r = await dvr({ zero: 0.5, length: 3, clicks: [1], analog: true });
   near(clicks(r.wav!, r.rate), [1], 25, contract.sync.late_ms_analog);
-  assert.match(r.last, /^analog: aligned/m);
+  assert.match(r.last, /^analog: in sync/m);
   assert.match(r.err, /the DVR starts: analog/);
 });
 

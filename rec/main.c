@@ -25,6 +25,7 @@
 #define LOG "dvraudio"
 #define LEFT_X 420
 #define BAR_W 1080
+#define LINE_H 55
 
 typedef struct {
     int fd, channels, bytes;      /* bytes of one sample */
@@ -138,6 +139,27 @@ static void finish(rec_t *r, int ended, int err, result_t *res) {
 
 static void text(tg_ui *ui, int font, int y, const char *s, int role) { tg_ui_text(ui, font, LEFT_X, y, s, tg_ui_color(ui, role)); }
 
+/* s on as many lines as it takes to fit the panel; the y of the next line */
+static int wrap(tg_ui *ui, int font, int y, const char *s, int role) {
+    char line[256] = "", next[256];
+    for (const char *p = s; *p;) {
+        while (*p == ' ') p++;
+        const char *e = p;
+        while (*e && *e != ' ') e++;
+        if (e == p) break;
+        snprintf(next, sizeof next, "%s%s%.*s", line, *line ? " " : "", (int)(e - p), p);
+        if (*line && tg_ui_text_width(ui, font, next) > BAR_W) {
+            text(ui, font, y, line, role);
+            y += LINE_H;
+            snprintf(next, sizeof next, "%.*s", (int)(e - p), p);
+        }
+        memcpy(line, next, sizeof line);
+        p = e;
+    }
+    if (*line) { text(ui, font, y, line, role); y += LINE_H; }
+    return y;
+}
+
 static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const result_t *res) {
     char t[160];
     tg_ui_load_palette(ui);
@@ -158,18 +180,17 @@ static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const
         text(ui, TG_FONT_BODY, 370, card >= 0 ? "OK tests the microphone: 10 seconds, with its level" : "Unplug the PC and plug the receiver into the goggles", TG_PAL_MUTED);
         if (res->line[0][0]) {
             tg_ui_text(ui, TG_FONT_STRONG, LEFT_X, 520, res->line[0], res->bad ? TG_UI_DOT_RED : tg_ui_color(ui, TG_PAL_ACCENT));
-            text(ui, TG_FONT_BODY, 590, res->line[1], TG_PAL_TEXT);
-            text(ui, TG_FONT_BODY, 650, res->line[2], TG_PAL_TEXT);
+            wrap(ui, TG_FONT_BODY, wrap(ui, TG_FONT_BODY, 590, res->line[1], TG_PAL_TEXT), res->line[2], TG_PAL_TEXT);
         } else {
             char last[400], *l = last;
             dvr_sd_text(t, sizeof t);
             text(ui, TG_FONT_BODY, 480, t, TG_PAL_MUTED);
             text(ui, TG_FONT_STRONG, 560, "Last recording with the DVR", TG_PAL_TEXT);
             dvr_last(last, sizeof last);
-            for (int y = 630; l && *l && y < 860; y += 55) {
+            for (int y = 630; l && *l && y < 860;) {
                 char *end = strchr(l, '\n');
                 if (end) *end++ = 0;
-                text(ui, TG_FONT_BODY, y, l, TG_PAL_TEXT);
+                y = wrap(ui, TG_FONT_BODY, y, l, TG_PAL_TEXT);
                 l = end;
             }
         }
