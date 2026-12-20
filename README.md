@@ -48,12 +48,12 @@ On a PC, without re-encoding the video:
 | Sync, analog | 4 and 5 min, 14 claps: start within a frame (65 ms); the picture got 40 to 55 ms ahead by the end, which the 90 ms extra length in 0.3.1 makes up for: **to be checked** |
 | Not tested | 0.3.1 on the goggles; an O4 flight; recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other receivers; the Goggles 3 |
 
-## Goggles 3 and tinkerglass versions
+## Goggles models
 
-The code doesn't ask which goggles it runs on: what differs between models and tinkerglass versions is in
-[`platform.h`](platform.h), marked "tinkerglass #238", and values are in [`contract.json`](contract.json), the same for
-every model. Built against tinkerglass `main` (Goggles 3) it compiles; `mod.json` lists only the Goggles N3 (`zv300`)
-until it has been tried on a Goggles 3, where it's unknown whether the USB port takes a receiver.
+The only difference between models, where the recorder program is installed, is in [`platform.h`](platform.h);
+values are in [`contract.json`](contract.json), the same for every model. It builds for the Goggles 3, but `mod.json`
+lists only the Goggles N3 (`zv300`) until it has been tried on a Goggles 3, where it's unknown whether the USB port
+takes a receiver.
 
 ## Other recorders
 
@@ -66,9 +66,7 @@ a stable interface.
 
 ## Building
 
-The Goggles N3 build needs tinkerglass with Goggles N3 support: until it is merged, the branch of
-[tinkerglass#238](https://github.com/tinkerglass-org/tinkerglass/pull/238). With this repository in
-`mods-external/dvraudio`:
+With this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
