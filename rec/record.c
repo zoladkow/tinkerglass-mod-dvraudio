@@ -207,6 +207,14 @@ static double median(const double *v, int n) {
 }
 
 static int late_ms(void) { return D.src == SRC_ANALOG ? TG_SYNC_LATE_MS_ANALOG : TG_SYNC_LATE_MS_O4; }
+static int extra_ms(void) { return D.src == SRC_ANALOG ? TG_SYNC_VIDEO_EXTRA_MS_ANALOG : TG_SYNC_VIDEO_EXTRA_MS_O4; }
+
+static int64_t speed_min_ms(void) {
+#ifdef TG_HOST
+    if (getenv("DVRAUDIO_SPEED_MIN_MS")) return atoll(getenv("DVRAUDIO_SPEED_MIN_MS"));
+#endif
+    return TG_SYNC_SPEED_MIN_MS;
+}
 
 /* s after origin when the video's time was 0 */
 static double zero_s(void) {
@@ -365,11 +373,11 @@ static double settled_seconds(const char *path, int64_t end) {
 /*
  * The sample rate at which the sound lasts as long as the video: its samples (the receiver's clock, `ppm` against
  * the goggles') over the video's length. `real`: s from the video's beginning to its stop; `video`: its length.
- * *matched: 1 when the video told its speed; 0 when its length is too far off to tell anything (or unknown).
+ * *matched: 1 when the video told its speed; 0 when it is too short to tell, or its length too far off (or unknown).
  */
 static uint32_t dvr_rate(double ppm, double real, double video, int *matched) {
-    const double clock = 1 + ppm / 1e6, length = video - TG_SYNC_VIDEO_EXTRA_MS / 1000.0;
-    *matched = video > 0 && real > 0 && length > 0 && fabs(real / length - 1) * 1e6 <= TG_SYNC_SPEED_MAX_PPM;
+    const double clock = 1 + ppm / 1e6, length = video - extra_ms() / 1000.0;
+    *matched = video > 0 && real * 1000 >= (double)speed_min_ms() && length > 0 && fabs(real / length - 1) * 1e6 <= TG_SYNC_SPEED_MAX_PPM;
     return (uint32_t)lrint(TG_MIC_RATE * clock * (*matched ? real / length : 1));
 }
 
@@ -488,7 +496,7 @@ static void save(const char *part, const char *why) {
     const char *src = D.src == SRC_ANALOG ? "analog" : "O4";
     char speed[64];
     if (matched) snprintf(speed, sizeof speed, "speed of the video (%+.2f %%)", ((double)rate / TG_MIC_RATE - 1) * 100);
-    else snprintf(speed, sizeof speed, "speed not checked");
+    else snprintf(speed, sizeof speed, rate && length > 0 && (double)(D.stop - D.origin) / 1e9 - zero < speed_min_ms() / 1000.0 ? "too short to check the speed" : "speed not checked");
     if (!D.ntimes) snprintf(l2, sizeof l2, "Not aligned: the DVR told no time");
     else if (late > 0) snprintf(l2, sizeof l2, "%s: begins %.2f s after the video, %s", src, late, speed);
     else snprintf(l2, sizeof l2, "%s: aligned, the video began %+.2f s after the start, %s", src, zero - TG_DVR_PAD_MS / 1000.0, speed);

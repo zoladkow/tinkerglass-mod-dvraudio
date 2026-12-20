@@ -29,7 +29,9 @@ On a PC, without re-encoding the video:
 - **Speed.** The WAV's sample rate is set so it lasts exactly as long as the video. Two things differ from 48 kHz:
   - the video: DJI writes 29.97 fps O4 recordings as 30 fps, which then play 0.1 % fast. The video's length against
     the time it took tells by how much; this also covers recordings that change frame rate partway (O4's low-power
-    state, while disarmed, sends 30 fps; armed, 60) and those the analog mod retimes after the stop.
+    state, while disarmed, sends 30 fps; armed, 60, and true 60) and those the analog mod retimes after the stop. A
+    video ends a little after the stop: 40 ms for O4, 90 ms for analog. Under 30 seconds the length can't tell the
+    speed well enough, and the sound keeps the receiver's.
   - the receiver's clock, 100 ppm fast against the goggles' on the one tested: measured from the sound itself
     over at least 2 minutes without a gap.
 - A recording DJI splits into several files gets one WAV, named after the first.
@@ -41,9 +43,10 @@ On a PC, without re-encoding the video:
 | | |
 |---|---|
 | Goggles N3 (fw `01.00.0900`), DJI Mic receiver (2ca3:4011), exFAT card | 0.2.3 (as `mictest`), on one N3, 2026-12-20: three recordings with sound of 1 to 8 min, analog and O4, without a gap; keep-awake with the goggles lying still for over a minute |
-| Sync | measured on those with 26 claps: within 30 ms at the start; by the end the picture was 30 ms (O4, 8 min) and 70 ms (analog, 5 min) ahead. This version's exact speed and receiver clock are built to remove most of that: **to be checked on the goggles** |
-| Analog offset (65 ms) | from three claps in one recording: **to be confirmed** |
-| Not tested | this version on the goggles; O4 at 60 fps all through (a flight); recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other receivers; the Goggles 3 |
+| 0.3.0 | on the same N3, 2026-12-20: four recordings (analog 4 min, O4 at 60 fps 4 min, two short), the microphone test on the card; the receiver's clock measured +101 ppm in both long ones, as before |
+| Sync, O4 | 60 fps, 4 min, 12 claps: within a frame at both ends, no drift. 30 fps, 8 min (0.2.3): 30 ms by the end, which the receiver's clock now makes up for |
+| Sync, analog | 4 and 5 min, 14 claps: start within a frame (65 ms); the picture got 40 to 55 ms ahead by the end, which the 90 ms extra length in 0.3.1 makes up for: **to be checked** |
+| Not tested | 0.3.1 on the goggles; an O4 flight; recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other receivers; the Goggles 3 |
 
 ## Goggles 3 and tinkerglass versions
 
@@ -69,7 +72,7 @@ The Goggles N3 build needs tinkerglass with Goggles N3 support: until it is merg
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (24): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (26): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 

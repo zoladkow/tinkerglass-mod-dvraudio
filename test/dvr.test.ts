@@ -35,6 +35,7 @@ interface Opts {
   videos?: number[];
   retimed?: number;      // and after the analog mod has corrected it
   ppm?: number;          // the receiver's clock this much fast
+  speedMs?: number;      // the shortest recording whose video tells its speed (contract: sync.speed_min_ms)
   clockMs?: number;      // the least unbroken sound to measure it from
   analog?: boolean;      // the analog mod shows a picture
   card?: boolean; sd?: boolean; on?: boolean; taken?: boolean; background?: boolean; times?: boolean;
@@ -65,6 +66,7 @@ async function dvr(o: Opts) {
   const p = spawn(DRIVER, [], { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, TG_ROOT: root, DATA: data, DVRAUDIO_BIN: BIN, WITH_DVR: o.on === false ? "0" : "1",
     DVRAUDIO_ANALOG_STATUS: status, FAKE_PCM: "click", FAKE_CLICKS: (o.clicks ?? []).map((c) => zero + c).join(",") || "0",
     ...(o.ppm ? { FAKE_PPM: String(o.ppm) } : {}), ...(o.clockMs ? { DVRAUDIO_CLOCK_MIN_MS: String(o.clockMs) } : {}),
+    DVRAUDIO_SPEED_MIN_MS: String(o.speedMs ?? 1000),
     ...(o.away ? { FAKE_AWAY: o.away.map((a) => zero + a).join(",") } : {}) } });
   let out = "", err = "";
   p.stdout.on("data", (d) => (out += d));
@@ -157,7 +159,7 @@ for (const zero of [1.87, 0.04])
   });
 
 // 4 s from the video's beginning to the stop; DJI's file is video_extra_ms longer than that
-const EXTRA = contract.sync.video_extra_ms / 1000;
+const EXTRA = contract.sync.video_extra_ms_o4 / 1000;
 for (const [what, video, rate, says] of [
   ["as long as the recording", 4 + EXTRA, 48000, "speed of the video \\([+-]0\\.[0-3]\\d %\\)"],
   ["2 % short, so it plays 2 % fast", 4 / 1.02 + EXTRA, 48960, "speed of the video \\(\\+[12]\\.\\d\\d %\\)"],
@@ -171,6 +173,17 @@ for (const [what, video, rate, says] of [
 
 test("a video whose times the analog mod corrects after the stop: its last length counts", async () => {
   const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 / 1.02 + EXTRA, retimed: 4 + EXTRA });
+  about(r.rate, 48000, 150, r.last + r.err);
+});
+
+test("a recording too short to tell its speed keeps the receiver's", async () => {
+  const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 / 1.02 + EXTRA, speedMs: 30000 });
+  assert.equal(r.rate, 48000, r.last + r.err);
+  assert.match(r.last, /too short to check the speed/);
+});
+
+test("analog: its videos' own extra length", async () => {
+  const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 + contract.sync.video_extra_ms_analog / 1000, analog: true });
   about(r.rate, 48000, 150, r.last + r.err);
 });
 
