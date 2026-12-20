@@ -2,7 +2,8 @@
  * receiver, in real time. Refuses the ioctls DJI's SELinux policy refuses: read() starts the capture.
  * FAKE_PCM: tone, silence, gone (vanishes after 1 s), stall;
  * click: silence but for 2 ms at the monotonic times (s) of FAKE_CLICKS, and gone between the two of FAKE_AWAY.
- * FAKE_PPM: the receiver's clock this much fast (its samples come that much quicker than 48 kHz). */
+ * FAKE_PPM: the receiver's clock this much fast (its samples come that much quicker than 48 kHz).
+ * FAKE_XRUN: between these two monotonic times (s) every read fails with EPIPE, as when USB transfers fail. */
 #include <errno.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -47,6 +48,7 @@ ssize_t __wrap_read(int fd, void *buf, size_t n) {
     if (!running) { running = 1; t0 = now(); given = 0; }
     double from, to;
     if (getenv("FAKE_AWAY") && sscanf(getenv("FAKE_AWAY"), "%lf,%lf", &from, &to) == 2 && now() > from && now() < to) { errno = ENODEV; return -1; }
+    if (getenv("FAKE_XRUN") && sscanf(getenv("FAKE_XRUN"), "%lf,%lf", &from, &to) == 2 && now() > from && now() < to) { errno = EPIPE; return -1; }
     if (!strcmp(mode, "gone") && now() - t0 > 1) { errno = ENODEV; return -1; }
     const double rate = 48000 * (1 + (getenv("FAKE_PPM") ? atof(getenv("FAKE_PPM")) : 0) / 1e6);
     size_t have = !strcmp(mode, "stall") ? 0 : (size_t)((now() - t0) * rate) - given;

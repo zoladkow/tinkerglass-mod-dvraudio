@@ -31,8 +31,8 @@ typedef struct {
     int fd, channels, bytes;      /* bytes of one sample */
     uint8_t *buf;                 /* WAV header, then the sound */
     size_t frames, want;
-    int overruns;
-    int64_t last_ms;              /* when sound last arrived */
+    int card, overruns, burst;    /* overruns: gaps; burst: reads failed in a row */
+    int64_t last_ms, retry_ms;    /* when sound last arrived; when to open the receiver again */
     double level, peak;
 } rec_t;
 
@@ -49,6 +49,7 @@ static void rec_close(rec_t *r) {
 static int rec_open(rec_t *r, int card, char *why, size_t n) {
     const char *step;
     memset(r, 0, sizeof *r);
+    r->card = card;
     r->fd = pcm_open(card, &r->channels, &r->bytes, &step);
     if (r->fd < 0) goto fail;
     step = "memory";
@@ -65,19 +66,40 @@ fail:
     return -1;
 }
 
-/* Takes the sound that is there: 1 complete, 0 more to come, -1 ended early (errno) */
+static void rec_reopen(rec_t *r) {
+    int channels, bytes;
+    const char *step;
+    r->retry_ms = tgc_mono_ms() + TG_DVR_RETRY_MS;
+    const int fd = pcm_open(r->card, &channels, &bytes, &step);
+    if (fd < 0) return;
+    if (channels != r->channels || bytes != r->bytes) { close(fd); return; }
+    r->fd = fd;
+    r->burst = 0;
+    tgc_log('I', LOG, "the receiver is back after %.1f s", (double)(tgc_mono_ms() - r->last_ms) / 1000);
+}
+
+/* Takes the sound that is there: 1 complete, 0 more to come, -1 ended early (errno). The sound stopping (EPIPE) is a gap:
+ * the receiver is opened again, and when it stays away the recording ends. */
 static int rec_pump(rec_t *r) {
     const size_t before = r->frames;
     int result = 0;
-    while (r->frames < r->want) {
+    if (r->fd < 0 && tgc_mono_ms() >= r->retry_ms) rec_reopen(r);
+    while (r->fd >= 0 && r->frames < r->want) {
         uint8_t *at = r->buf + WAV_HEADER + r->frames * frame_bytes(r);
         const ssize_t got = read(r->fd, at, (r->want - r->frames) * frame_bytes(r));
-        if (got > 0) { r->frames += (size_t)got / frame_bytes(r); continue; }
+        if (got > 0) { r->frames += (size_t)got / frame_bytes(r); r->burst = 0; continue; }
         if (got == 0) break;
         if (errno == EINTR) continue;
-        if (errno == EPIPE && r->overruns < 20) {
-            r->overruns++;
-            if (ioctl(r->fd, SNDRV_PCM_IOCTL_PREPARE) == 0) continue;   /* the next read starts it again */
+        if (errno == EPIPE) {
+            if (!r->burst++) {
+                r->overruns++;
+                tgc_log('W', LOG, "a gap at %.1f s: the receiver's sound stopped", (double)r->frames / TG_MIC_RATE);
+            }
+            if (r->burst < 20 && ioctl(r->fd, SNDRV_PCM_IOCTL_PREPARE) == 0) continue;   /* the next read starts it again */
+            close(r->fd);
+            r->fd = -1;
+            r->retry_ms = tgc_mono_ms() + TG_DVR_RETRY_MS;
+            break;
         }
         if (errno != EAGAIN) result = -1;
         break;
@@ -89,7 +111,7 @@ static int rec_pump(rec_t *r) {
         if (r->level > r->peak) r->peak = r->level;
     }
     if (r->frames >= r->want) return 1;
-    if (!result && tgc_mono_ms() - r->last_ms > TG_MIC_STALL_MS) { errno = ETIMEDOUT; return -1; }
+    if (!result && tgc_mono_ms() - r->last_ms > TG_MIC_STALL_MS) { errno = r->fd < 0 ? ENODEV : ETIMEDOUT; return -1; }
     errno = err;
     return result;
 }
@@ -164,7 +186,7 @@ static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const
     char t[160];
     tg_ui_load_palette(ui);
     tg_ui_message(ui, "DVR Audio", NULL);
-    if (r->fd >= 0) {
+    if (r->buf) {
         snprintf(t, sizeof t, "Recording: %.0f s left", ceil((double)(r->want - r->frames) / TG_MIC_RATE));
         text(ui, TG_FONT_STRONG, 300, t, TG_PAL_TEXT);
         /* -60 dB to 0 dB over the bar */
@@ -195,7 +217,7 @@ static void render(tg_ui *ui, const rec_t *r, int card, const char *usbid, const
             }
         }
     }
-    text(ui, TG_FONT_SMALL, 910, r->fd >= 0 ? "BACK  stop and save" : "OK  record     BACK  close", TG_PAL_MUTED);
+    text(ui, TG_FONT_SMALL, 910, r->buf ? "BACK  stop and save" : "OK  record     BACK  close", TG_PAL_MUTED);
     tg_ui_present(ui);
 }
 
@@ -209,7 +231,7 @@ int main(int argc, char **argv) {
     char usbid[32] = "";
     int64_t drawn = 0;
     for (;;) {
-        const int recording = r.fd >= 0;
+        const int recording = r.buf != NULL;
         const int card = recording ? 0 : find_card(usbid, sizeof usbid);
         if (!recording || tgc_mono_ms() - drawn >= 200) { render(ui, &r, card, usbid, &res); drawn = tgc_mono_ms(); }
         const int key = tg_ui_key(ui, recording ? 20 : 500);

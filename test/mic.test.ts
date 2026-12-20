@@ -25,7 +25,7 @@ after(() => rmSync(TMP, { recursive: true, force: true }));
 type Take = { wav: Buffer | null; log: string };
 
 /** Sends each key after its wait (ms); the saved WAV and the log. */
-async function record(mode: string, keys: [number, string][], card = true, sd = false): Promise<Take> {
+async function record(mode: string, keys: [number, string][], card = true, sd = false, env: Record<string, string> = {}): Promise<Take> {
   const root = join(TMP, `${mode}${card}${sd}`), data = join(root, "out"), log = join(root, "data/tinkerglass/log");
   const mine = join(root, "mnt/media_rw/sdcard0", JSON.parse(readFileSync(join(MOD, "contract.json"), "utf8")).mic.sd_dir);
   for (const d of [data, log, join(root, "data/tinkerglass/run/display")]) mkdirSync(d, { recursive: true });
@@ -36,7 +36,7 @@ async function record(mode: string, keys: [number, string][], card = true, sd = 
     writeFileSync(join(root, "proc/asound/card1/usbid"), "2ca3:4011\n");
     writeFileSync(join(root, "dev/snd/pcmC1D0c"), "");
   }
-  const p = spawn(BIN, [], { stdio: ["pipe", "inherit", "inherit"], env: { ...process.env, FAKE_PCM: mode, TG_ROOT: root, TG_DATA_DIR: data,
+  const p = spawn(BIN, [], { stdio: ["pipe", "inherit", "inherit"], env: { ...process.env, ...env, FAKE_PCM: mode, TG_ROOT: root, TG_DATA_DIR: data,
     TG_UI_KEYS: "-", TG_UI_FONTS: join(REPO, "device/lib/ui/font"), TG_UI_DUMP: process.env.DVRAUDIO_DUMP ? join(process.env.DVRAUDIO_DUMP, `${mode}${card}-%03d.ppm`) : "" } });
   const exit = once(p, "exit");
   for (const [ms, key] of keys) { await sleep(ms); p.stdin.write(`${key}\n`); }
@@ -66,6 +66,15 @@ test("a receiver that goes away leaves what it sent", async () => {
   const { wav, log } = await record("gone", [[300, "OK"], [2000, "BACK"]]);
   assert.ok(wav && seconds(wav) > 0.8 && seconds(wav) < 1.1, log);
   assert.match(log, /the receiver went away/);
+});
+
+test("sound that stops for a moment is a gap, and the recording goes on", async () => {
+  const t = Number(process.hrtime.bigint()) / 1e9;       // CLOCK_MONOTONIC, as the program
+  const { wav, log } = await record("tone", [[300, "OK"], [12_500, "BACK"]], true, false, { FAKE_XRUN: `${t + 2},${t + 2.3}` });
+  assert.ok(wav && Math.abs(seconds(wav) - 10) < 0.01, log);
+  assert.match(log, /a gap at 1\.\d s: the receiver's sound stopped/);
+  assert.match(log, /the receiver is back after/);
+  assert.match(log, /Sound recorded; 10\.0 s, .*, 1 gaps/);
 });
 
 test("no sound arriving ends the recording and saves nothing", async () => {

@@ -31,6 +31,7 @@ interface Opts {
   length: number;        // from start to stop
   clicks?: number[];     // s after the DVR's zero
   away?: [number, number];
+  xrun?: [number, number];  // the sound stops (EPIPE) between these, as when USB transfers fail
   video?: number;        // the length the video's header tells; several: DJI split the recording
   videos?: number[];
   retimed?: number;      // and after the analog mod has corrected it
@@ -67,7 +68,8 @@ async function dvr(o: Opts) {
     DVRAUDIO_ANALOG_STATUS: status, FAKE_PCM: "click", FAKE_CLICKS: (o.clicks ?? []).map((c) => zero + c).join(",") || "0",
     ...(o.ppm ? { FAKE_PPM: String(o.ppm) } : {}), ...(o.clockMs ? { DVRAUDIO_CLOCK_MIN_MS: String(o.clockMs) } : {}),
     DVRAUDIO_SPEED_MIN_MS: String(o.speedMs ?? 1000),
-    ...(o.away ? { FAKE_AWAY: o.away.map((a) => zero + a).join(",") } : {}) } });
+    ...(o.away ? { FAKE_AWAY: o.away.map((a) => zero + a).join(",") } : {}),
+    ...(o.xrun ? { FAKE_XRUN: o.xrun.map((a) => zero + a).join(",") } : {}) } });
   let out = "", err = "";
   p.stdout.on("data", (d) => (out += d));
   p.stderr.on("data", (d) => (err += d));
@@ -226,6 +228,14 @@ test("a recorder cut off, as by a power cut: its file plays, and the next record
   assert.ok(wav.length / 48000 > 5, `${wav.length / 48000} s`);
   near(clicks(wav), [contract.dvr.pad_ms / 1000 + 0.3 + 1], 25, 0);
   assert.ok(!readdirSync(join(r.root, "out")).some((f) => f.endsWith(".part")), next.kept.join());
+});
+
+test("sound that stops for a moment: one gap, logged, the rest in its place", async () => {
+  const r = await dvr({ zero: 0.5, length: 5.5, clicks: [0.5, 2, 4], xrun: [1.5, 2.5] });
+  near(clicks(r.wav!), [0.5, 4]);
+  assert.match(r.last, /1 gaps/);
+  const log = join(r.root, "data/tinkerglass/log");
+  assert.match(readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join(""), /a gap at \d+\.\d s: the receiver's sound stopped/);
 });
 
 test("a receiver that goes away and comes back: silence between, the rest in its place", async () => {

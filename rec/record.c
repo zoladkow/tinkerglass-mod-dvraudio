@@ -158,17 +158,22 @@ static void pcm_take(void) {
     static uint8_t raw[CHUNK * 6];
     int16_t mono[CHUNK];
     const size_t fb = (size_t)(D.channels * D.bytes);
+    static int burst;                                   /* reads failed in a row */
     for (;;) {
         const ssize_t got = read(D.pcm, raw, CHUNK * fb);
         if (got < 0 && errno == EINTR) continue;
-        if (got < 0 && errno == EPIPE) {                /* overrun: what was lost becomes silence */
-            D.gaps++;
+        if (got < 0 && errno == EPIPE) {                /* the sound stopped: what was lost becomes silence */
+            if (!D.fresh) {
+                D.gaps++;
+                tgc_log('W', LOG, "a gap at %.1f s: the receiver's sound stopped", (double)D.frames / TG_MIC_RATE);
+            }
             D.fresh = 1;
-            if (D.gaps % 20 == 0 || ioctl(D.pcm, SNDRV_PCM_IOCTL_PREPARE) < 0) { pcm_drop(); return; }
+            if (++burst >= 20 || ioctl(D.pcm, SNDRV_PCM_IOCTL_PREPARE) < 0) { burst = 0; pcm_drop(); return; }
             continue;
         }
+        if (got > 0) burst = 0;
         if (got < 0 && errno != EAGAIN) {
-            tgc_log('W', LOG, "the receiver went away: %s", strerror(errno));
+            tgc_log('W', LOG, "the receiver went away at %.1f s: %s", (double)D.frames / TG_MIC_RATE, strerror(errno));
             if (!D.fresh) D.gaps++;                     /* one that came back without a sound is the same gap */
             pcm_drop();
             return;
