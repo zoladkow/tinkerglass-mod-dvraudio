@@ -10,6 +10,9 @@ The video itself is not changed.
 - **DVR Audio** (the menu entry): tests the microphone (10 seconds, with its level), and tells how the last recording
   with the DVR went. The test is saved in `DVRAUDIO/` on the card.
 
+- **Home** (tinkerglass's console): a row with the state: recording, saving, or how the last recording went (green: saved
+  on the card; amber: kept on the goggles, with gaps, or not aligned; red: no microphone, nothing saved).
+
 The goggles have one USB port: with a PC connected there is no microphone.
 
 ## Putting sound and video together
@@ -70,7 +73,7 @@ With this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (31): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (32): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 

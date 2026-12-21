@@ -25,6 +25,7 @@
 
 #include "tg.h"
 #include "tg_contract.h"
+#include "tg_status.h"
 #include "tg_zoladkow_dvraudio_contract.h"
 #include "../rec/event.h"
 #include "../platform.h"
@@ -167,6 +168,83 @@ static int wanted(void) {
     return H->cfg_get(NULL, "with_dvr", v, sizeof v) > 0 && v[0] == '1';
 }
 
+/* ---- the Home row (docs/mods.md, Home): what the DVR's sound is doing, or how the last recording went ---- */
+
+enum { REC_NO, REC_ON, REC_SAVING, REC_FAILED };
+
+static int64_t last_mtime(void) {
+    char p[400];
+    struct stat s;
+    if (H->path(TG_PATH_KIND_DATA, NULL, p, sizeof p - 16) < 0) return -1;
+    strcat(p, "/last-dvr.txt");
+    return stat(p, &s) == 0 ? (int64_t)s.st_mtime * 1000000000LL + s.st_mtim.tv_nsec : -1;
+}
+
+/* rec/record.c's last-dvr.txt as tone, value and detail */
+static void last_result(char *tone, char *value, char *detail, size_t n) {
+    char p[400], t[700] = "", *l[3] = { "", "", "" };
+    if (H->path(TG_PATH_KIND_DATA, NULL, p, sizeof p - 16) >= 0) {
+        strcat(p, "/last-dvr.txt");
+        const int fd = open(p, O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+            const ssize_t k = read(fd, t, sizeof t - 1);
+            t[k > 0 ? k : 0] = 0;
+            close(fd);
+        }
+    }
+    if (!*t) { strcpy(tone, "green"); snprintf(value, n, "Ready"); snprintf(detail, n, "Records with the DVR"); return; }
+    char *s = t;
+    for (int i = 0; i < 3 && s; i++) {
+        l[i] = s;
+        if ((s = strchr(s, '\n'))) *s++ = 0;
+    }
+    if (!strncmp(l[0], "Nothing recorded", 16)) {
+        const int none = !strncmp(l[1], "No microphone", 13);
+        strcpy(tone, none ? "red" : "amber");
+        snprintf(value, n, "%s", none ? "No microphone" : "Nothing recorded");
+        snprintf(detail, n, "%s", none ? "Last recording with the DVR" : l[1]);
+        return;
+    }
+    const char *gaps = strstr(l[0], " gaps"), *g = gaps;
+    while (g && g > l[0] && g[-1] >= '0' && g[-1] <= '9') g--;
+    const int ngaps = g && g < gaps ? atoi(g) : 0;
+    const int aligned = strncmp(l[1], "Not aligned", 11) != 0;
+    const char *saved = "Saved on the SD card as ";
+    if (!strncmp(l[2], saved, strlen(saved))) {
+        strcpy(tone, ngaps || !aligned ? "amber" : "green");
+        snprintf(value, n, "Saved %.*s", (int)strcspn(l[2] + strlen(saved), ","), l[2] + strlen(saved));
+    } else if (!strncmp(l[2], "Kept on the goggles", 19)) {
+        strcpy(tone, "amber");
+        snprintf(value, n, "Kept on the goggles");
+    } else {
+        strcpy(tone, "red");
+        snprintf(value, n, "%s", *l[2] ? l[2] : "Not saved");
+    }
+    char sync[64];
+    snprintf(sync, sizeof sync, "%.*s", (int)strcspn(l[1], ","), l[1]);
+    snprintf(detail, n, "%.*s%s%.0d%s, %s", (int)strcspn(l[0], ","), l[0], ngaps ? ", " : "", ngaps, ngaps ? " gaps" : "", sync);
+}
+
+static void status(int rec, int src, const char *why) {
+    static char path[400], written[TG_HOME_STATUS_MAX];
+    if (!*path) {
+        if (H->path(TG_PATH_KIND_RUN, NULL, path, sizeof path - 8) < 0) return;
+        strcat(path, "/" TG_HOME_STATUS);
+    }
+    char tone[8], value[96], detail[160], text[512];
+    if (rec == REC_ON) { strcpy(tone, "blue"); snprintf(value, sizeof value, "Recording"); snprintf(detail, sizeof detail, "With the DVR (%s)", src == SRC_ANALOG ? "analog" : "O4"); }
+    else if (rec == REC_SAVING) { strcpy(tone, "blue"); snprintf(value, sizeof value, "Saving"); snprintf(detail, sizeof detail, "The sound of the last recording"); }
+    else if (rec == REC_FAILED) { strcpy(tone, "red"); snprintf(value, sizeof value, "Can't record"); snprintf(detail, sizeof detail, "%s", why); }
+    else if (!wanted()) { strcpy(tone, "grey"); snprintf(value, sizeof value, "Off"); snprintf(detail, sizeof detail, "Record with the DVR is off"); }
+    else last_result(tone, value, detail, sizeof value);
+    const int k = tg_status_self(text, sizeof text);
+    if (k < 0 || (size_t)k >= sizeof text) return;
+    snprintf(text + k, sizeof text - (size_t)k, "tone=%s\nvalue=%s\ndetail=%s\n", tone, value, detail);
+    if (!strcmp(text, written)) return;
+    if (tg_status_store(path, text) == 0) snprintf(written, sizeof written, "%s", text);
+    else TG_LOG(H, TG_WARN, "cannot write %s", path);
+}
+
 static int patch(void) {
     if (!goggles_id) *(void **)&goggles_id = tg_sym("_ZN13RecordManager18getGogglesRecordIDEv");
     if (!goggles_id) return 0;
@@ -193,6 +271,10 @@ static void *worker(void *arg) {
     TG_LOG(H, n == 2 ? TG_INFO : TG_WARN, "DVR events: %d/2 hooks, awake=%d", n, A.busy && g_display);
     if (!n) return NULL;
     int to = -1, rolling = 0, test = 0;         /* rolling: the DVR records, with our recorder or without */
+    int rec = REC_NO, src = SRC_O4;             /* the Home row's state */
+    int64_t mtime = 0, saving_until = 0;        /* last-dvr.txt's when the recording began; how long to wait for it */
+    char why[96] = "";
+    status(rec, src, why);
     for (;;) {
         struct pollfd p = { g_pipe[0], POLLIN, 0 };
         event_t e;
@@ -202,6 +284,9 @@ static void *worker(void *arg) {
             if (test != was) TG_LOG(H, TG_INFO, "the microphone test %s", test ? "keeps the goggles awake" : "no longer keeps them awake");
             if (test || (to >= 0 && rolling)) awake(1);
             else if (was) awake(0);
+            if (rec == REC_SAVING && (last_mtime() != mtime || time(NULL) > saving_until)) rec = REC_NO;
+            if (rec == REC_FAILED && !wanted()) rec = REC_NO;
+            status(rec, src, why);
             continue;
         }
         if (read(g_pipe[0], &e, sizeof e) != (ssize_t)sizeof e) continue;
@@ -212,8 +297,13 @@ static void *worker(void *arg) {
             to = wanted() ? recorder() : -1;
             e.value = source();
             if (to >= 0) TG_LOG(H, TG_INFO, "the DVR starts: %s", e.value == SRC_ANALOG ? "analog" : "O4");
-            if (to >= 0) awake(1);
-            else if (wanted()) TG_LOG(H, TG_ERROR, "the recorder could not be started: %s", strerror(errno));
+            if (to >= 0) { awake(1); rec = REC_ON; src = e.value; mtime = last_mtime(); }
+            else if (wanted()) {
+                snprintf(why, sizeof why, "%s", strerror(errno));
+                TG_LOG(H, TG_ERROR, "the recorder could not be started: %s", why);
+                rec = REC_FAILED;
+            }
+            status(rec, src, why);
         }
         if (to >= 0 && write(to, &e, sizeof e) < 0 && errno != EAGAIN) {
             TG_LOG(H, TG_WARN, "the recorder is gone: %s", strerror(errno));
@@ -224,6 +314,11 @@ static void *worker(void *arg) {
         if (e.kind == EV_STOP || e.kind == EV_IDLE) {
             if (rolling) awake(0);
             rolling = 0;
+            if (rec == REC_ON) {
+                rec = REC_SAVING;
+                saving_until = time(NULL) + (TG_DVR_NAME_WAIT_MS + TG_DVR_LENGTH_WAIT_MS) / 1000 + 10;
+                status(rec, src, why);
+            }
         }
         if (e.kind == EV_IDLE && to >= 0) { close(to); to = -1; }
     }

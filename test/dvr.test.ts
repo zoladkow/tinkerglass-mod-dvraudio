@@ -43,6 +43,7 @@ interface Opts {
   root?: string;         // a goggles' file tree of an earlier recording
   kill?: number;         // s after the start: the recorder is killed, as by a power cut
   early?: boolean;       // DJI opens the video file before it says it records
+  linger?: number;       // ms to keep the goggles' UI running after the recording, for the Home row to catch up
 }
 let runs = 0;
 const FOLDER = "mnt/media_rw/sdcard0/DCIM/100MEDIA";
@@ -97,16 +98,17 @@ async function dvr(o: Opts) {
   if (o.retimed) { await sleep(600); writeFileSync(join(folder, "DJI_0013.MOV"), mov(o.retimed)); }
   await sleep(700);
   if (o.on !== false && !o.background && !o.kill) for (let i = 0; i < 60 && !existsSync(join(data, "last-dvr.txt")); i++) await sleep(100);
-  await sleep(200);
+  await sleep(200 + (o.linger ?? 0));
   const exit = once(p, "exit");
   p.stdin.end();
   await exit;
   const last = existsSync(join(data, "last-dvr.txt")) ? readFileSync(join(data, "last-dvr.txt"), "utf8") : "";
   const sd = o.sd === false ? [] : readdirSync(folder).filter((f) => !/^DJI_00\d\d\.(MOV|JPG)$|^notes/.test(f));
-  const kept = readdirSync(data).filter((f) => f !== "last-dvr.txt");
+  const kept = readdirSync(data).filter((f) => f !== "last-dvr.txt" && f !== "status");
   const file = sd.length && !o.taken ? join(folder, sd[0]) : kept.length ? join(data, kept[0]) : null;
   const b = file && !file.endsWith(".part") ? readFileSync(file) : null;
-  return { wav: b ? parse(b) : null, rate: b ? b.readUInt32LE(24) : 0, sd, kept, last, out, err, root };
+  const home = existsSync(join(data, "status")) ? readFileSync(join(data, "status"), "utf8") : "";
+  return { status: home, wav: b ? parse(b) : null, rate: b ? b.readUInt32LE(24) : 0, sd, kept, last, out, err, root };
 }
 
 /** A video as DJI lays it out, without its pictures: what its header tells is its length. */
@@ -296,6 +298,15 @@ test("the microphone test's request keeps the goggles awake, and only while it i
   p.stdin.end();
   await once(p, "exit");
   assert.match(out, /busy=[1-9]\d* left=1/);
+});
+
+test("the Home row tells how the last recording went", async () => {
+  const saved = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 + EXTRA, linger: 1500 });
+  assert.match(saved.status, /^pid=\d+\nstart=\d+\ntone=green\nvalue=Saved DJI_0013\.WAV\ndetail=4\.\d s, O4: in sync\n$/, saved.status);
+  const none = await dvr({ zero: 0.3, length: 2, card: false, linger: 1500 });
+  assert.match(none.status, /tone=red\nvalue=No microphone\n/, none.status);
+  const off = await dvr({ zero: 0.3, length: 1.5, on: false, linger: 1500 });
+  assert.match(off.status, /tone=grey\nvalue=Off\n/, off.status);
 });
 
 test("the goggles' UI ends while recording: what there is is saved", async () => {
