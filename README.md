@@ -57,14 +57,15 @@ On a PC, without re-encoding the video (`<length>`: the video's, from `ffprobe D
 ## State
 
 Alpha. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4011) and an exFAT card, 2026-12-20
-and 21, over some 30 DVR recordings from 3 s to 8 min and as many microphone tests.
+and 21, over some 30 DVR recordings from 3 s to 8 min, flying and on the bench, and as many microphone tests: O4 with a
+BetaFPV Meteor65 Pro II O4, analog with an Air65 II.
 
 | | |
 |---|---|
 | O4 | 60 fps, 4 min, 12 claps: within a frame at both ends, no drift. 30 fps, 8 min: 30 ms by the end before the microphone's clock was measured, which now makes up for it |
 | Analog | the end within a frame of the sound (4 min, 4 claps), but the start varies between recordings, from 35 ms early to 110 ms late: the analog mod's capture, not this mod's timing, it seems (below) |
 | Microphone | +101 ppm measured in every long recording; gaps logged and filled with silence; the goggles kept awake through recordings and tests |
-| Not tested | an O4 flight; recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other microphones and adapters (a headphone adapter: next); the Goggles 3 |
+| Not tested | recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other microphones and adapters (a headphone adapter: next); the Goggles 3 |
 
 **Analog.** With claps at both ends, three analog recordings put the picture 35 ms early, 17 ms late and 113 ms late
 at the start, and all three drifted the same way after, by 40 to 110 ms in 4 to 5 minutes; O4 recordings start within
@@ -81,12 +82,14 @@ takes a microphone.
 
 ## Other recorders
 
-The sound recorder (`rec/record.c`) knows nothing of DJI. A source tells it when a video starts and stops and,
-optionally, the video's own time, in the messages of [`rec/event.h`](rec/event.h); DJI's DVR is one source
-([`ui/hook.c`](ui/hook.c)). Another mod's recorder could be another: start this mod's program as `rec dvr` and send
-the same messages on its stdin. Not done yet, and to do first: a message that names the video file, for recorders
-that don't write to DCIM, and one shared microphone for two recordings at once. Until a second source uses it this is not
-a stable interface.
+The sound recorder (`rec/record.c`) knows nothing of DJI: a source tells it when a video starts and stops and,
+optionally, the video's own time, in the messages of [`rec/event.h`](rec/event.h). DJI's DVR is one source
+([`ui/hook.c`](ui/hook.c)). The aim is for this mod to be the sound provider for other mods' recorders too, so that
+the audio (the microphone, its clock, keeping in step, saving) lives in one mod and isn't copied into each recorder.
+A recorder would announce its start, stop and time the way DJI's DVR does here, or through events tinkerglass offers
+mods, and get its WAV. Still to do: a message that names the video file, for recorders that don't write to DCIM, a
+way in for another mod (today the messages come from this mod's own preload), and one shared microphone for two
+recordings at once. Until a second source uses it this is not a stable interface.
 
 ## Building
 
