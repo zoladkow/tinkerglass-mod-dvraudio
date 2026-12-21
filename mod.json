@@ -79,5 +79,9 @@
   "links": {
     "source": "https://github.com/zoladkow/tinkerglass-mod-dvraudio",
     "issues": "https://github.com/zoladkow/tinkerglass-mod-dvraudio/issues"
-  }
+  },
+  "images": [
+    "screenshots/panel.png",
+    "screenshots/test.png"
+  ]
 }
