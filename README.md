@@ -1,3 +1,8 @@
+<p align=center>
+<img width="613" height="342" alt="image" src="https://github.com/user-attachments/assets/c47208fc-8e57-4cb7-ad88-92b0f74b53e1" />
+</p>
+
+
 # DVR Audio (`zoladkow_dvraudio`)
 
 Sound for the DVR of DJI goggles, from a USB microphone: the DJI Mic's receiver, or a microphone on a USB audio
