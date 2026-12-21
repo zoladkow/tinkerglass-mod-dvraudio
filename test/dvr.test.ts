@@ -42,6 +42,7 @@ interface Opts {
   card?: boolean; sd?: boolean; on?: boolean; taken?: boolean; background?: boolean; times?: boolean;
   root?: string;         // a goggles' file tree of an earlier recording
   kill?: number;         // s after the start: the recorder is killed, as by a power cut
+  early?: boolean;       // DJI opens the video file before it says it records
 }
 let runs = 0;
 const FOLDER = "mnt/media_rw/sdcard0/DCIM/100MEDIA";
@@ -75,6 +76,7 @@ async function dvr(o: Opts) {
   p.stderr.on("data", (d) => (err += d));
   const at = async (t: number, line: string) => { await sleep(Math.max(0, (t - now()) * 1000)); p.stdin.write(line + "\n"); };
   const id = o.background ? 1 : 0;
+  if (o.early) writeFileSync(join(folder, "DJI_0013.MOV"), "");
   await at(start, `S ${id} 2`);
   await at(start + 0.02, `S ${id} 3`);
   let killed = false;
@@ -187,6 +189,12 @@ test("a recording too short to tell its speed keeps the microphone's", async () 
 test("analog: its videos' own extra length", async () => {
   const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 + contract.sync.video_extra_ms_analog / 1000, analog: true });
   about(r.rate, 48000, 150, r.last + r.err);
+});
+
+test("a video file DJI opened before it said it records is still this recording's", async () => {
+  const r = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 + EXTRA, early: true });
+  assert.deepEqual(r.sd, ["DJI_0013.WAV"], r.last);
+  assert.match(r.last, /Saved on the SD card as DJI_0013\.WAV/);
 });
 
 test("a recording DJI split into two files: one WAV named after the first, at the speed of both", async () => {

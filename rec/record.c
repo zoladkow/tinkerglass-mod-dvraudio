@@ -61,6 +61,7 @@ static struct {
     int ntimes;
     int card;                    /* the card's DCIM could be read when it began */
     char before[64];             /* the newest video then, "<folder>/<name>"; "" for none */
+    int64_t before_size;         /* its size then */
 } D = { .out = -1, .pcm = -1 };
 static double g_times[TIMES_MAX];   /* s after origin when the video's time was 0, one per message */
 
@@ -285,10 +286,11 @@ typedef struct { char name[64], path[TGC_PATH_MAX + 64]; } video_t;
 static int by_name(const void *a, const void *b) { return strcmp(((const video_t *)a)->name, ((const video_t *)b)->name); }
 
 /*
- * DJI's videos in DCIM's folders whose "<folder>/<name>" sorts after `after` ("" for all), oldest first, at most `max`:
- * the oldest of them, or with `newest` the newest. How many there are, or -1 when DCIM can't be read.
+ * DJI's videos in DCIM's folders whose "<folder>/<name>" sorts after `after` ("" for all; with `from`, `after` too),
+ * oldest first, at most `max`: the oldest of them, or with `newest` the newest. How many there are, or -1 when DCIM
+ * can't be read.
  */
-static int videos(const char *after, video_t *v, int max, int newest) {
+static int videos(const char *after, int from, video_t *v, int max, int newest) {
     char top[TGC_PATH_MAX];
     tgc_path(top, sizeof top, TG_DVR_SD_DIR "/DCIM");
     DIR *t = opendir(top);
@@ -305,7 +307,8 @@ static int videos(const char *after, video_t *v, int max, int newest) {
             char name[64];
             if (sscanf(f->d_name, "DJI_%4d.%*1[Mm]%*1[Oo]%*1[Vv]%n", &no, &end) < 1 || !end || f->d_name[end]) continue;
             snprintf(name, sizeof name, "%.40s/%.12s", e->d_name, f->d_name);
-            if (strcmp(name, after) <= 0) continue;
+            const int c = strcmp(name, after);
+            if (c < 0 || (c == 0 && !from)) continue;
             all++;
             int at = n < max ? n++ : -1;
             if (at < 0) {                                   /* full: this one in place of the one that is to go */
@@ -325,10 +328,19 @@ static int videos(const char *after, video_t *v, int max, int newest) {
     return n;
 }
 
+/* The size of the video "<folder>/<name>", or -1 */
+static int64_t video_size(const char *name) {
+    char p[TGC_PATH_MAX + 64], dcim[TGC_PATH_MAX];
+    struct stat s;
+    tgc_path(dcim, sizeof dcim, TG_DVR_SD_DIR "/DCIM");
+    snprintf(p, sizeof p, "%s/%s", dcim, name);
+    return *name && stat(p, &s) == 0 ? (int64_t)s.st_size : -1;
+}
+
 /* The newest video's "<folder>/<name>" ("" for none): 0, or -1 when DCIM can't be read */
 static int newest_video(char *out, size_t n) {
     video_t v[1];
-    const int k = videos("", v, 1, 1);
+    const int k = videos("", 0, v, 1, 1);
     out[0] = 0;
     if (k < 0) return -1;
     if (k) snprintf(out, n, "%s", v[0].name);
@@ -481,8 +493,11 @@ static void save(const char *part, const char *why) {
         result("Nothing recorded", D.heard ? "The DVR stopped at once" : "No microphone, or no sound from it", why);
         return;
     }
-    /* this recording's files: those after the newest when it began; when the card could not be read then, the newest */
-    int nv = D.card ? videos(D.before, v, VIDEOS_MAX, 0) : videos("", v, 1, 1);
+    /* this recording's files: those after the newest when it began, and that one too when it has grown since (DJI had
+     * opened it already); when the card could not be read then, the newest */
+    const int grew = D.card && D.before[0] && video_size(D.before) > D.before_size;
+    if (grew) tgc_log('I', LOG, "%s has grown since the start: it is this recording's", D.before);
+    int nv = D.card ? videos(D.before, grew, v, VIDEOS_MAX, 0) : videos("", 0, v, 1, 1);
     uint32_t rate = 0;
     int matched = 0;
     double length = 0;
@@ -611,6 +626,7 @@ int dvr_record(void) {
     D.origin = e.mono_ns - TG_DVR_PAD_MS * 1000000LL;
     D.src = e.value;
     D.card = newest_video(D.before, sizeof D.before) == 0;
+    D.before_size = video_size(D.before);
     tgc_log('I', LOG, "the video starts (%s), after %s", D.src == SRC_ANALOG ? "analog" : "O4", !D.card ? "? (no card)" : D.before[0] ? D.before : "none");
     int64_t stop = 0, space = 0;
     while (!stop) {

@@ -70,7 +70,7 @@ With this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (30): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (31): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 
