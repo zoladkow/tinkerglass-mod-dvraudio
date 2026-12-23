@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tmpDir } from "../../../host/leftovers.ts";
@@ -44,6 +44,8 @@ interface Opts {
   kill?: number;         // s after the start: the recorder is killed, as by a power cut
   early?: boolean;       // DJI opens the video file before it says it records
   linger?: number;       // ms to keep the goggles' UI running after the recording, for the Home row to catch up
+  keep?: [string, number][];  // recordings kept on the goggles before, oldest first: name, kB
+  dataMaxKb?: number; keptMaxKb?: number;   // dvr.data_max_mb, dvr.kept_max_mb
 }
 let runs = 0;
 const FOLDER = "mnt/media_rw/sdcard0/DCIM/100MEDIA";
@@ -52,6 +54,11 @@ async function dvr(o: Opts) {
   const root = o.root ?? join(TMP, `r${runs++}`), data = join(root, "out"), folder = join(root, FOLDER);
   mkdirSync(join(root, "data/tinkerglass/log"), { recursive: true });
   mkdirSync(data, { recursive: true });
+  (o.keep ?? []).forEach(([name, kb], i) => {
+    writeFileSync(join(data, name), Buffer.alloc(kb * 1000));
+    const t = Date.now() / 1000 - 86400 + i * 60;
+    utimesSync(join(data, name), t, t);
+  });
   if (o.sd !== false) {
     mkdirSync(folder, { recursive: true });
     for (const n of ["DJI_0007.MOV", "DJI_0012.MOV", "DJI_0012.JPG", "notes.txt"]) writeFileSync(join(folder, n), "");
@@ -70,6 +77,7 @@ async function dvr(o: Opts) {
     DVRAUDIO_ANALOG_STATUS: status, FAKE_PCM: "click", FAKE_CLICKS: (o.clicks ?? []).map((c) => zero + c).join(",") || "0",
     ...(o.ppm ? { FAKE_PPM: String(o.ppm) } : {}), ...(o.clockMs ? { DVRAUDIO_CLOCK_MIN_MS: String(o.clockMs) } : {}),
     DVRAUDIO_SPEED_MIN_MS: String(o.speedMs ?? 1000),
+    ...(o.dataMaxKb ? { DVRAUDIO_DATA_MAX_KB: String(o.dataMaxKb) } : {}), ...(o.keptMaxKb ? { DVRAUDIO_KEPT_MAX_KB: String(o.keptMaxKb) } : {}),
     ...(o.away ? { FAKE_AWAY: o.away.map((a) => zero + a).join(",") } : {}),
     ...(o.xrun ? { FAKE_XRUN: o.xrun.map((a) => zero + a).join(",") } : {}) } });
   let out = "", err = "";
@@ -265,6 +273,32 @@ test("a file of that name on the card is not replaced", async () => {
   near(clicks(r.wav!), [1]);
   assert.match(r.kept.join(), /^dvr-.*-DJI_0013\.WAV$/);
   assert.match(r.last, /SD card: File exists/);
+});
+
+const log = (root: string) => { const d = join(root, "data/tinkerglass/log"); return readdirSync(d).map((f) => readFileSync(join(d, f), "utf8")).join(""); };
+
+test("recordings kept on the goggles go to the card when a recording ends, all but its own", async () => {
+  const old = ["dvr-20261201-100000.WAV", "mic-20261201-100100.wav"];
+  const r = await dvr({ zero: 0.3, length: 2.5, clicks: [1], taken: true, keep: old.map((n) => [n, 50]) });
+  assert.deepEqual(readdirSync(join(r.root, "mnt/media_rw/sdcard0", contract.mic.sd_dir)).sort(), old.sort());
+  assert.match(r.kept.join(), /^dvr-\d{8}-\d{6}-DJI_0013\.WAV$/);
+  assert.match(log(r.root), /dvr-20261201-100000\.WAV: moved from the goggles to the SD card/);
+});
+
+test("no card: beyond the limit the oldest kept on the goggles are deleted, the newest never", async () => {
+  const r = await dvr({ zero: 0.3, length: 2.5, clicks: [1], sd: false, keptMaxKb: 300,
+    keep: [["dvr-20261201-100000.WAV", 200], ["dvr-20261201-110000.WAV", 200], ["mic-20261201-120000.wav", 200]] });
+  assert.equal(r.kept.length, 1, r.kept.join());
+  assert.match(r.kept[0], /^dvr-\d{8}-\d{6}\.WAV$/);
+  assert.equal(log(r.root).match(/deleted from the goggles/g)?.length, 3);
+});
+
+test("a recording stops at the goggles' limit, and what there is is saved", async () => {
+  // here before the video is on the card: kept on the goggles
+  const r = await dvr({ zero: 0.3, length: 8, clicks: [0.5], dataMaxKb: 400 });
+  assert.match(r.last, /the goggles' storage limit\n.*\nKept on the goggles as dvr-/, r.last + r.err);
+  near(clicks(r.wav!), [0.5]);
+  assert.ok(r.wav!.length / 48000 < 5, `${r.wav!.length / 48000} s`);
 });
 
 test("the DVR told no time: kept, and said to be not aligned", async () => {

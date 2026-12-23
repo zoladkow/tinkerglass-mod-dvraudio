@@ -10,11 +10,13 @@
     "sd_dir": "DVRAUDIO"
   },
   "dvr": {
-    "$comment": "Recording beside the DVR. bin: this mod's program, found next to its files (Goggles 3) or as a flat /vendor file (Goggles N3): platform.h. pad_ms: room before the first event, as the DVR's time may begin before we hear of it. min_free_mb: /data is kept this free. Cards are mounted at sd_dir; DJI's files are DCIM/<folder>/DJI_nnnn.MOV, and one recording may be several. name_wait_ms: how long after the stop DJI may take to close its file. length_still_ms: a video's length counts once it has not changed for this long, as the analog mod rewrites its recordings' frame times after the stop (up to 20 s later); length_wait_ms: waited for at most. header_ms: how often the WAV's header is brought up to date, so that a power cut leaves a file that plays. freeze_times: after this many of the DVR's time messages the beginning is fixed.",
+    "$comment": "Recording beside the DVR. bin: this mod's program, found next to its files (Goggles 3) or as a flat /vendor file (Goggles N3): platform.h. pad_ms: room before the first event, as the DVR's time may begin before we hear of it. min_free_mb: /data is kept this free (512 MiB on the Goggles N3, shared with DJI). data_max_mb: the most this mod's data folder holds, the recording in progress and those kept on the goggles together; a recording stops at it (some 25 to 35 minutes of sound at 96 kB/s). kept_max_mb: recordings kept on the goggles are moved to the card when a recording ends, and those that could not be beyond this are deleted, the oldest first, before the next one begins. Cards are mounted at sd_dir; DJI's files are DCIM/<folder>/DJI_nnnn.MOV, and one recording may be several. name_wait_ms: how long after the stop DJI may take to close its file. length_still_ms: a video's length counts once it has not changed for this long, as the analog mod rewrites its recordings' frame times after the stop (up to 20 s later); length_wait_ms: waited for at most. header_ms: how often the WAV's header is brought up to date, so that a power cut leaves a file that plays. freeze_times: after this many of the DVR's time messages the beginning is fixed.",
     "bin": "rec",
     "sd_dir": "/mnt/media_rw/sdcard0",
     "pad_ms": 2000,
     "min_free_mb": 100,
+    "data_max_mb": 200,
+    "kept_max_mb": 64,
     "retry_ms": 500,
     "name_wait_ms": 5000,
     "app_util": "libapp_util.so",

@@ -11,7 +11,8 @@ The video itself is not changed.
 
 - **With the DVR** (setting `with_dvr`, on): while the DVR records and a microphone is plugged into the goggles, its sound
   is recorded and the goggles are kept awake. It is saved next to the video as `DJI_nnnn.WAV`, or kept on the goggles
-  (`/data/tinkerglass/data/zoladkow_dvraudio/`) when the card can't take it.
+  (`/data/tinkerglass/data/zoladkow_dvraudio/`) when the card can't take it. What is kept there goes to `DVRAUDIO/` on
+  the card when a later recording ends.
 - **DVR Audio** (the menu entry): tests the microphone (10 seconds, with its level), and tells how the last recording
   with the DVR went. The test is saved in `DVRAUDIO/` on the card, and keeps the goggles awake while it records.
   While its page is open, it checks every 5 seconds that the card takes files, by creating an empty
@@ -36,6 +37,17 @@ On a PC, without re-encoding the video (`<length>`: the video's, from `ffprobe D
 
 `-ar 48000` matters: the WAV's own sample rate is what keeps it in step with the video (below), and is rarely exactly
 48000. `apad` and `-t` make the sound exactly as long as the video.
+
+## Room on the goggles
+
+The sound is written to the goggles' own storage while the DVR records (the card is busy with the video), and copied
+to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggles N3, shared with DJI), so:
+
+- a recording stops when this mod's folder would hold over 200 MB (`dvr.data_max_mb`: some 25 to 35 minutes of sound),
+  or `/data` would have under 100 MB free (`dvr.min_free_mb`); what was recorded is saved;
+- recordings kept on the goggles are moved to `DVRAUDIO/` on the card when a later recording ends;
+- those that can't be (no card, a card that fails) are deleted beyond 64 MB (`dvr.kept_max_mb`), the oldest first,
+  never the one just made.
 
 ## How it stays in sync
 
@@ -100,7 +112,7 @@ this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (32): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (35): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 

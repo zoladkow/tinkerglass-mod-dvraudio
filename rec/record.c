@@ -16,7 +16,9 @@
  * the video's (DJI writes some 29.97 fps videos as 30, which then play 0.1 % fast; the length of the file against
  * the time it took tells).
  *
- * It goes to /data first, as the DVR is writing to the card, and is copied next to the video after.
+ * It goes to /data first, as the DVR is writing to the card, and is copied next to the video after. What can't go
+ * to the card stays on the goggles: moved to the card after a later recording, and the oldest deleted beyond a
+ * limit (tidy), as /data is small and DJI's too.
  *
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
@@ -62,6 +64,7 @@ static struct {
     int card;                    /* the card's DCIM could be read when it began */
     char before[64];             /* the newest video then, "<folder>/<name>"; "" for none */
     int64_t before_size;         /* its size then */
+    char kept[64];               /* the name it was kept on the goggles as; "" if not */
 } D = { .out = -1, .pcm = -1 };
 static double g_times[TIMES_MAX];   /* s after origin when the video's time was 0, one per message */
 
@@ -545,6 +548,7 @@ static void save(const char *part, const char *why) {
     snprintf(name, sizeof name, "%s%s%.8s.WAV", stamp, nv > 0 ? "-" : "", nv > 0 ? strrchr(v[0].name, '/') + 1 : "");
     snprintf(to, sizeof to, "%s/%s", data_dir(), name);
     if (rename(part, to) < 0) snprintf(to, sizeof to, "%s", part);
+    else snprintf(D.kept, sizeof D.kept, "%s", name);
     if (!D.write_err) snprintf(l3, sizeof l3, "Kept on the goggles as %s%s%s%s", strrchr(to, '/') + 1, nv > 0 ? " (SD card: " : "", nv > 0 ? strerror(err) : "", nv > 0 ? ")" : "");
     result(l1, l2, l3);
 }
@@ -595,6 +599,95 @@ static int recover(void) {
     return n;
 }
 
+/* ---- what is kept on the goggles ---- */
+
+static int64_t limit(const char *env, int mb) {
+#ifdef TG_HOST
+    if (getenv(env)) return atoll(getenv(env)) * 1000;          /* kB, for the tests */
+#endif
+    (void)env;
+    return mb * 1000000LL;
+}
+static int64_t data_max(void) { return limit("DVRAUDIO_DATA_MAX_KB", TG_DVR_DATA_MAX_MB); }
+static int64_t kept_max(void) { return limit("DVRAUDIO_KEPT_MAX_KB", TG_DVR_KEPT_MAX_MB); }
+
+/* A recording kept on the goggles: the DVR's (dvr-*.WAV, recovered ones too) or a microphone test's (mic-*.wav) */
+static int is_kept(const char *n) {
+    const size_t l = strlen(n);
+    return (!strncmp(n, "dvr-", 4) || !strncmp(n, "mic-", 4)) && l > 8 && !strcasecmp(n + l - 4, ".wav");
+}
+
+/* Another recorder is writing: its dvr-<pid>.part, its process alive */
+static int other_recorder(void) {
+    DIR *d = opendir(data_dir());
+    int busy = 0;
+    if (!d) return 0;
+    for (struct dirent *e; !busy && (e = readdir(d));) {
+        int pid, end = 0;
+        if (sscanf(e->d_name, "dvr-%d.part%n", &pid, &end) == 1 && end && !e->d_name[end] && pid != getpid())
+            busy = kill(pid, 0) == 0 || errno != ESRCH;
+    }
+    closedir(d);
+    return busy;
+}
+
+typedef struct { char name[64]; time_t at; int64_t size; } kept_t;
+#define KEPT_FILES 512
+
+static int by_age(const void *a, const void *b) {
+    const kept_t *x = a, *y = b;
+    return x->at != y->at ? (x->at > y->at) - (x->at < y->at) : strcmp(x->name, y->name);
+}
+
+/*
+ * Recordings kept on the goggles: with `move`, to the card's own folder when it takes them and no other recording
+ * runs (the card is DJI's while it records), all but `skip` (this recording's, which its result names); then, beyond
+ * dvr.kept_max_mb, the oldest are deleted. Their size after.
+ */
+static int64_t tidy(int move, const char *skip) {
+    static kept_t k[KEPT_FILES];
+    char dir[TGC_PATH_MAX], p[TGC_PATH_MAX], to[2 * TGC_PATH_MAX];
+    DIR *d = opendir(data_dir());
+    int n = 0;
+    int64_t total = 0;
+    if (!d) return 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        struct stat st;
+        if (!is_kept(e->d_name) || strlen(e->d_name) >= sizeof k[0].name) continue;
+        tgc_join(p, sizeof p, data_dir(), e->d_name);
+        if (stat(p, &st) < 0 || !S_ISREG(st.st_mode)) continue;
+        if (n == KEPT_FILES) { tgc_log('W', LOG, "over %d files kept on the goggles: the rest not counted", KEPT_FILES); break; }
+        memcpy(k[n].name, e->d_name, strlen(e->d_name) + 1);
+        k[n].at = st.st_mtime;
+        k[n++].size = st.st_size;
+    }
+    closedir(d);
+    qsort(k, (size_t)n, sizeof *k, by_age);
+    const int card = move && n && dvr_sd_dir(dir, sizeof dir) == 0 && !other_recorder();
+    for (int i = 0; i < n; i++) {
+        if (card && (!skip || strcmp(k[i].name, skip))) {
+            tgc_join(p, sizeof p, data_dir(), k[i].name);
+            tgc_join(to, sizeof to, dir, k[i].name);
+            if (copy_to(p, to) == 0) {
+                unlink(p);
+                tgc_log('I', LOG, "%s: moved from the goggles to the SD card", k[i].name);
+                k[i].size = -1;
+                continue;
+            }
+            tgc_log('W', LOG, "%s: not moved to the SD card: %s", k[i].name, strerror(errno));
+        }
+        total += k[i].size;
+    }
+    for (int i = 0; i < n && total > kept_max(); i++) {
+        if (k[i].size < 0 || (skip && !strcmp(k[i].name, skip))) continue;
+        tgc_join(p, sizeof p, data_dir(), k[i].name);
+        if (unlink(p) < 0) continue;
+        total -= k[i].size;
+        tgc_log('W', LOG, "%s: deleted from the goggles, over %lld MB kept there", k[i].name, (long long)(kept_max() / 1000000));
+    }
+    return total;
+}
+
 /* 1: an event read; 0: none now; -1: the other end is gone */
 static int next_event(event_t *e) {
     static uint8_t b[sizeof *e];
@@ -621,6 +714,7 @@ int dvr_record(void) {
     tgc_join(part, sizeof part, data_dir(), name);
     if (read(0, &e, sizeof e) != sizeof e || e.kind != EV_START) return 2;
     fcntl(0, F_SETFL, O_NONBLOCK);
+    const int64_t kept = tidy(0, NULL);                  /* room for this one; the card is the DVR's now */
     D.out = open(part, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (D.out < 0 || lseek(D.out, BODY, SEEK_SET) < 0) { tgc_log('E', LOG, "%s: %s", part, strerror(errno)); return 1; }
     D.origin = e.mono_ns - TG_DVR_PAD_MS * 1000000LL;
@@ -646,6 +740,7 @@ int dvr_record(void) {
             struct statvfs v;
             space = mono_ns() + 2000000000LL;
             if (fstatvfs(D.out, &v) == 0 && (uint64_t)v.f_bavail * v.f_frsize < TG_DVR_MIN_FREE_MB * 1000000ULL) { stop = mono_ns(); why = "storage full"; }
+            else if (kept + BODY + D.frames * 2 >= data_max()) { stop = mono_ns(); why = "the goggles' storage limit"; }
         }
     }
     if (D.pcm >= 0) pcm_take();
@@ -660,5 +755,6 @@ int dvr_record(void) {
     save(part, why);
     close(D.out);
     recover();
+    tidy(1, D.kept[0] ? D.kept : NULL);
     return 0;
 }
