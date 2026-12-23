@@ -14,6 +14,8 @@ The video itself is not changed.
   (`/data/tinkerglass/data/zoladkow_dvraudio/`) when the card can't take it.
 - **DVR Audio** (the menu entry): tests the microphone (10 seconds, with its level), and tells how the last recording
   with the DVR went. The test is saved in `DVRAUDIO/` on the card, and keeps the goggles awake while it records.
+  While its page is open, it checks every 5 seconds that the card takes files, by creating an empty
+  `.dvraudio_<pid>` file at the card's top and removing it at once.
 - **Home** (tinkerglass's console): a row with the state: recording, saving, or how the last recording went (green: saved
   on the card; amber: kept on the goggles, with gaps, or not aligned; red: no microphone, nothing saved).
 
