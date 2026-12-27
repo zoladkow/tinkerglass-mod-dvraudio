@@ -65,6 +65,7 @@ static struct {
     char before[64];             /* the newest video then, "<folder>/<name>"; "" for none */
     int64_t before_size;         /* its size then */
     char kept[64];               /* the name it was kept on the goggles as; "" if not */
+    int full;                    /* the sound was ended by a storage limit or error */
 } D = { .out = -1, .pcm = -1 };
 static double g_times[TIMES_MAX];   /* s after origin when the video's time was 0, one per message */
 
@@ -440,25 +441,31 @@ void dvr_last(char *out, size_t n) {
     if (tgc_read(p, out, n) <= 0) snprintf(out, n, "None yet");
 }
 
+/* Whether the card takes files is tried once for each card, with an empty file; after that only its state is read */
 void dvr_sd_text(char *out, size_t n) {
     static int64_t next;
     static char text[96];
+    static int takes;                                    /* the card there took a file */
     if (tgc_mono_ms() >= next) {
         char p[TGC_PATH_MAX], f[TGC_PATH_MAX + 32];
         struct statvfs v;
         next = tgc_mono_ms() + 5000;
         tgc_path(p, sizeof p, TG_DVR_SD_DIR);
-        if (!sd_mounted(p)) snprintf(text, sizeof text, "No SD card: files stay on the goggles");
-        else {
-            snprintf(f, sizeof f, "%s/.dvraudio_%d", p, (int)getpid());
-            const int fd = open(f, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
-            if (fd < 0) snprintf(text, sizeof text, "SD card: can't write (%s)", strerror(errno));
-            else {
-                close(fd);
-                unlink(f);
-                snprintf(text, sizeof text, "SD card: can write, %.1f GB free",
-                         statvfs(p, &v) ? 0 : (double)v.f_bavail * (double)v.f_frsize / 1e9);
+        if (!sd_mounted(p)) {
+            takes = 0;
+            snprintf(text, sizeof text, "No SD card: files stay on the goggles");
+        } else {
+            const int known = statvfs(p, &v) == 0;
+            int err = known && (v.f_flag & ST_RDONLY) ? EROFS : 0;   /* the kernel does this to a card that fails */
+            if (!err && !takes) {
+                snprintf(f, sizeof f, "%s/.dvraudio_%d", p, (int)getpid());
+                const int fd = open(f, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+                if (fd < 0) err = errno;
+                else { close(fd); unlink(f); }
             }
+            takes = !err;
+            if (err) snprintf(text, sizeof text, "SD card: can't write (%s)", strerror(err));
+            else snprintf(text, sizeof text, "SD card: can write, %.1f GB free", known ? (double)v.f_bavail * (double)v.f_frsize / 1e9 : 0);
         }
         static char was[96];
         if (strcmp(was, text)) { tgc_log('I', LOG, "%s", text); snprintf(was, sizeof was, "%s", text); }
@@ -495,7 +502,9 @@ static void save(const char *part, const char *why) {
     const double late = begin < 0 ? -begin : 0;          /* the video ran long before us */
     if (!D.heard || skip >= D.frames) {
         unlink(part);
-        result("Nothing recorded", D.heard ? "The DVR stopped at once" : "No microphone, or no sound from it", why);
+        char full[96];
+        snprintf(full, sizeof full, "No room for the sound: %s", why);
+        result("Nothing recorded", D.full ? full : D.heard ? "The DVR stopped at once" : "No microphone, or no sound from it", D.full ? "" : why);
         return;
     }
     /* this recording's files: those after the newest when it began, and that one too when it has grown since (DJI had
@@ -633,6 +642,23 @@ static int other_recorder(void) {
     return busy;
 }
 
+/* The size of the other recorders' dvr-<pid>.part: one still saving, or cut off and not yet recovered */
+static int64_t parts_size(void) {
+    DIR *d = opendir(data_dir());
+    int64_t total = 0;
+    if (!d) return 0;
+    for (struct dirent *e; (e = readdir(d));) {
+        int pid, end = 0;
+        char p[TGC_PATH_MAX];
+        struct stat st;
+        if (sscanf(e->d_name, "dvr-%d.part%n", &pid, &end) < 1 || !end || e->d_name[end] || pid == getpid()) continue;
+        tgc_join(p, sizeof p, data_dir(), e->d_name);
+        if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) total += st.st_size;
+    }
+    closedir(d);
+    return total;
+}
+
 typedef struct { char name[64]; time_t at; int64_t size; } kept_t;
 #define KEPT_FILES 512
 
@@ -716,7 +742,7 @@ int dvr_record(void) {
     tgc_join(part, sizeof part, data_dir(), name);
     if (read(0, &e, sizeof e) != sizeof e || e.kind != EV_START) return 2;
     fcntl(0, F_SETFL, O_NONBLOCK);
-    const int64_t kept = tidy(0, NULL);                  /* room for this one; the card is the DVR's now */
+    const int64_t kept = tidy(0, NULL) + parts_size();   /* room for this one; the card is the DVR's now */
     D.out = open(part, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
     if (D.out < 0 || lseek(D.out, BODY, SEEK_SET) < 0) { tgc_log('E', LOG, "%s: %s", part, strerror(errno)); return 1; }
     D.origin = e.mono_ns - TG_DVR_PAD_MS * 1000000LL;
@@ -751,7 +777,7 @@ int dvr_record(void) {
             if (D.pcm >= 0) pcm_take();
             clock_end(mono_ns());
             pcm_drop();
-            full = 1;
+            full = D.full = 1;
             cut_path(cut, sizeof cut);
             tgc_write_str(cut, why);
             tgc_log('W', LOG, "the sound ends at %.1f s: %s; saved when the video ends", (double)D.frames / TG_MIC_RATE, why);

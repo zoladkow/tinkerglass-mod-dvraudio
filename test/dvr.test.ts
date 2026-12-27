@@ -313,6 +313,22 @@ test("the goggles' limit without a card: the sound is kept on the goggles", asyn
   near(clicks(r.wav!), [0.5]);
 });
 
+test("what a power cut left counts towards the goggles' limit", async () => {
+  // 400 kB hold some 4 s of sound, which the look at 2 s finds not yet reached; with 250 of them taken it is
+  const r = await dvr({ zero: 0.3, length: 6, clicks: [0.5], dataMaxKb: 400, keep: [["dvr-99999999.part", 250]] });
+  assert.match(r.last, /the goggles' storage limit\n/, r.last + r.err);
+  const ends = Number(/the sound ends at (\d\.\d) s/.exec(log(r.root))![1]);   // pad_ms included; the limit is looked at every 2 s
+  assert.ok(ends < 5, `${ends} s: without what was left it is 6`);
+  assert.deepEqual(r.kept, []);                              // not a WAV: nothing to recover, and gone after
+});
+
+test("no room from the start: it says so, and doesn't blame the microphone", async () => {
+  const r = await dvr({ zero: 0.3, length: 3, clicks: [0.5], dataMaxKb: 400, keep: [["dvr-99999999.part", 500]], linger: 1500 });
+  assert.match(r.last, /^Nothing recorded\nNo room for the sound: the goggles' storage limit\n/, r.last + r.err);
+  assert.match(r.status, /tone=amber\nvalue=Nothing recorded\ndetail=No room for the sound: the goggles' storage limit\n/, r.status);
+  assert.deepEqual([r.sd, r.kept], [[], []]);
+});
+
 test("the DVR told no time: kept, and said to be not aligned", async () => {
   const r = await dvr({ zero: 0.3, length: 2, times: false });
   assert.ok(r.wav);

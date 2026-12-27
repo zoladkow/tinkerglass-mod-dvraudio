@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { tmpDir } from "../../../host/leftovers.ts";
@@ -101,4 +101,42 @@ test("with an SD card the test goes to the mod's own folder on it", async () => 
   const { wav, log } = await record("tone", [[300, "OK"], [11_000, "BACK"]], true, true);
   assert.ok(wav && seconds(wav) === 10, log);
   assert.match(log, /Saved on the SD card as DVRAUDIO\/mic-\d{8}-\d{6}\.wav/);
+});
+
+/** The page open with nothing recorded, on a file tree of its own; `during` runs meanwhile. The log. */
+async function page(name: string, during: (card: string) => Promise<void>): Promise<string> {
+  const root = join(TMP, name), card = join(root, "mnt/media_rw/sdcard0"), log = join(root, "data/tinkerglass/log");
+  for (const d of [card, log, join(root, "out"), join(root, "data/tinkerglass/run/display")]) mkdirSync(d, { recursive: true });
+  const p = spawn(BIN, [], { stdio: ["pipe", "inherit", "inherit"], env: { ...process.env, FAKE_PCM: "tone", TG_ROOT: root, TG_DATA_DIR: join(root, "out"),
+    TG_UI_KEYS: "-", TG_UI_FONTS: join(REPO, "device/lib/ui/font"), TG_UI_DUMP: "" } });
+  const exit = once(p, "exit");
+  try { await during(card); } finally { p.stdin.write("BACK\n"); }
+  assert.equal((await exit)[0], 0);
+  return readdirSync(log).map((f) => readFileSync(join(log, f), "utf8")).join("");
+}
+
+test("the page tries the card with a file once, not again and again", async () => {
+  const seen: string[] = [];
+  const log = await page("probe", async (card) => {
+    const w = watch(card, (event, file) => { if (event === "rename") seen.push(String(file)); });
+    await sleep(11_500);                                     // the card's state is read every 5 s
+    w.close();
+    assert.deepEqual(readdirSync(card), []);
+  });
+  assert.equal(seen.length, 2, seen.join());                 // made and removed
+  assert.match(seen[0], /^\.dvraudio_\d+$/);
+  assert.match(log, /SD card: can write/);
+});
+
+test("a card put in while the page is open is tried anew", async () => {
+  const log = await page("swap", async (card) => {
+    await sleep(1000);
+    renameSync(card, `${card}-out`);
+    await sleep(5500);
+    chmodSync(`${card}-out`, 0o555);
+    renameSync(`${card}-out`, card);
+    await sleep(5500);
+    chmodSync(card, 0o755);
+  });
+  assert.match(log, /SD card: can write[^]*No SD card[^]*SD card: can't write \(Permission denied\)/);
 });

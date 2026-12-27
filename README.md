@@ -15,8 +15,8 @@ The video itself is not changed.
   the card when a later recording ends.
 - **DVR Audio** (the menu entry): tests the microphone (10 seconds, with its level), and tells how the last recording
   with the DVR went. The test is saved in `DVRAUDIO/` on the card, and keeps the goggles awake while it records.
-  While its page is open, it checks every 5 seconds that the card takes files, by creating an empty
-  `.dvraudio_<pid>` file at the card's top and removing it at once.
+  When its page opens, or a card is put in while it is open, it checks that the card takes files, by creating an
+  empty `.dvraudio_<pid>` file at the card's top and removing it at once; after that it only reads the card's state.
 - **Home** (tinkerglass's console): a row with the state: recording, saving, or how the last recording went (green: saved
   on the card; amber: kept on the goggles, cut short, with gaps, or not aligned; red: no microphone, nothing saved).
 
@@ -46,14 +46,23 @@ On a PC, without re-encoding the video (`<length>`: the video's, from `ffprobe D
 ## Room on the goggles
 
 The sound is written to the goggles' own storage while the DVR records (the card is busy with the video), and copied
-to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggles N3, shared with DJI), so:
+to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggles N3, shared with DJI), so there are
+limits. They are fixed, not settings: they are built in from [`contract.json`](contract.json) (`dvr`).
 
-- a recording stops when this mod's folder would hold over 200 MB (`dvr.data_max_mb`: some 25 to 35 minutes of sound),
-  or `/data` would have under 100 MB free (`dvr.min_free_mb`); the video goes on, and the sound up to there is
-  saved when it ends;
+- the sound stops when this mod's folder would hold over 200 MB, with what is kept there and what a power cut left
+  (some 25 to 35 minutes of sound), or when `/data` has under 100 MB free, both checked every 2 seconds; the video
+  goes on, and the sound up to there is saved when it ends;
 - recordings kept on the goggles are moved to `DVRAUDIO/` on the card when a later recording ends;
-- those that can't be (no card, a card that fails) are deleted beyond 64 MB (`dvr.kept_max_mb`), the oldest first,
-  never the one just made.
+- those that can't be (no card, a card that fails) are deleted beyond 64 MB, the oldest first, never the one
+  just made.
+
+## The recorder's process
+
+Each recording runs in a process of its own (`tg_zoladkow_dvraudio_rec dvr` on the Goggles N3), started by the mod's
+part in DJI's UI, `dji_glasses`, and detached from it, so that saving never holds the UI up and a UI that ends or
+restarts doesn't lose the sound. It outlives the recording, and the UI if that ends, while it saves: it waits up to
+5 seconds for DJI to close the video and up to 25 for the video's length to settle, copies the sound to the card,
+moves there what was kept on the goggles, and ends. No process stays between recordings.
 
 ## How it stays in sync
 
@@ -120,7 +129,7 @@ this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (36): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (40): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 
