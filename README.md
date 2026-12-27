@@ -76,7 +76,7 @@ to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggl
 
 ## State
 
-Alpha. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4011) and an exFAT card, 2026-12-20
+Beta. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4011) and an exFAT card, 2026-12-20
 and 21, over some 30 DVR recordings from 3 s to 8 min, flying and on the bench, and as many microphone tests: O4 with a
 BetaFPV Meteor65 Pro II O4, analog with an Air65 II. On 2026-12-27, 0.5.0's limits and a generic USB-C to minijack
 adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min.
