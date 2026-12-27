@@ -99,6 +99,8 @@ async function dvr(o: Opts) {
     const late = t > zero + 1 && t < zero + 1.6 ? 0.15 : 0;              // one message late, as seen on the goggles
     p.stdin.write(`T ${id} ${Math.round((now() - zero - late) * 1000)}\n`);
   }
+  await sleep(Math.max(0, (start + o.length - now()) * 1000 - 20));
+  const during = existsSync(join(data, "status")) ? readFileSync(join(data, "status"), "utf8") : "";
   await at(start + o.length, `S ${id} 4`);
   const vids = o.videos ?? (o.video ? [o.video] : o.sd === false ? [] : [0]);
   vids.forEach((v, i) => writeFileSync(join(folder, `DJI_00${13 + i}.MOV`), v ? mov(v) : ""));
@@ -116,7 +118,7 @@ async function dvr(o: Opts) {
   const file = sd.length && !o.taken ? join(folder, sd[0]) : kept.length ? join(data, kept[0]) : null;
   const b = file && !file.endsWith(".part") ? readFileSync(file) : null;
   const home = existsSync(join(data, "status")) ? readFileSync(join(data, "status"), "utf8") : "";
-  return { status: home, wav: b ? parse(b) : null, rate: b ? b.readUInt32LE(24) : 0, sd, kept, last, out, err, root };
+  return { during, status: home, wav: b ? parse(b) : null, rate: b ? b.readUInt32LE(24) : 0, sd, kept, last, out, err, root };
 }
 
 /** A video as DJI lays it out, without its pictures: what its header tells is its length. */
@@ -293,12 +295,22 @@ test("no card: beyond the limit the oldest kept on the goggles are deleted, the 
   assert.equal(log(r.root).match(/deleted from the goggles/g)?.length, 3);
 });
 
-test("a recording stops at the goggles' limit, and what there is is saved", async () => {
-  // here before the video is on the card: kept on the goggles
-  const r = await dvr({ zero: 0.3, length: 8, clicks: [0.5], dataMaxKb: 400 });
+test("the sound stops at the goggles' limit, and is saved at the video's speed when the video ends", async () => {
+  // the video plays 2 % fast, and goes on well after the sound's end
+  const r = await dvr({ zero: 0.3, length: 8, clicks: [0.5, 2.5], dataMaxKb: 400, video: 7.7 / 1.02 + EXTRA, linger: 1500 });
+  assert.match(r.last, /the goggles' storage limit\n.*at the video's speed.*\nSaved on the SD card as DJI_0013\.WAV/, r.last + r.err);
+  assert.match(log(r.root), /the sound ends at \d\.\d s: the goggles' storage limit/);
+  assert.match(r.during, /tone=amber\nvalue=Sound stopped\ndetail=the goggles' storage limit; the video goes on\n/, r.during);
+  assert.match(r.status, /tone=amber\nvalue=Saved DJI_0013\.WAV\ndetail=Sound cut at \d\.\d s: the goggles' storage limit\n/, r.status);
+  assert.ok(Math.abs(r.rate / 48000 - 1.02) < 0.01, `${r.rate} Hz`);
+  assert.ok(r.wav!.length / 48000 < 5, `${r.wav!.length / 48000} s`);
+  assert.deepEqual(r.kept, []);
+});
+
+test("the goggles' limit without a card: the sound is kept on the goggles", async () => {
+  const r = await dvr({ zero: 0.3, length: 6, clicks: [0.5], dataMaxKb: 400, sd: false });
   assert.match(r.last, /the goggles' storage limit\n.*\nKept on the goggles as dvr-/, r.last + r.err);
   near(clicks(r.wav!), [0.5]);
-  assert.ok(r.wav!.length / 48000 < 5, `${r.wav!.length / 48000} s`);
 });
 
 test("the DVR told no time: kept, and said to be not aligned", async () => {
@@ -336,6 +348,7 @@ test("the microphone test's request keeps the goggles awake, and only while it i
 
 test("the Home row tells how the last recording went", async () => {
   const saved = await dvr({ zero: 0.5, length: 4.5, clicks: [1], video: 4 + EXTRA, linger: 1500 });
+  assert.match(saved.during, /tone=blue\nvalue=Recording\n/, saved.during);
   assert.match(saved.status, /^pid=\d+\nstart=\d+\ntone=green\nvalue=Saved DJI_0013\.WAV\ndetail=4\.\d s, O4: in sync\n$/, saved.status);
   const none = await dvr({ zero: 0.3, length: 2, card: false, linger: 1500 });
   assert.match(none.status, /tone=red\nvalue=No microphone\n/, none.status);

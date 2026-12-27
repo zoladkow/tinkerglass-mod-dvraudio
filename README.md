@@ -18,9 +18,14 @@ The video itself is not changed.
   While its page is open, it checks every 5 seconds that the card takes files, by creating an empty
   `.dvraudio_<pid>` file at the card's top and removing it at once.
 - **Home** (tinkerglass's console): a row with the state: recording, saving, or how the last recording went (green: saved
-  on the card; amber: kept on the goggles, with gaps, or not aligned; red: no microphone, nothing saved).
+  on the card; amber: kept on the goggles, cut short, with gaps, or not aligned; red: no microphone, nothing saved).
 
 The goggles have one USB port: with a PC connected there is no microphone.
+
+**Which microphones.** The DJI Mic's receiver, or a microphone on a USB-C to minijack (3.5 mm) adapter. A generic
+adapter works with a headset-style microphone, whose plug has 4 contacts (TRRS). With a 3-contact (TRS) one, a Sony
+stereo lavalier for voice recorders, the same adapter showed no microphone; a TRS to TRRS microphone adapter may help
+(not tried).
 
 | The panel | A microphone test |
 |---|---|
@@ -44,7 +49,8 @@ The sound is written to the goggles' own storage while the DVR records (the card
 to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggles N3, shared with DJI), so:
 
 - a recording stops when this mod's folder would hold over 200 MB (`dvr.data_max_mb`: some 25 to 35 minutes of sound),
-  or `/data` would have under 100 MB free (`dvr.min_free_mb`); what was recorded is saved;
+  or `/data` would have under 100 MB free (`dvr.min_free_mb`); the video goes on, and the sound up to there is
+  saved when it ends;
 - recordings kept on the goggles are moved to `DVRAUDIO/` on the card when a later recording ends;
 - those that can't be (no card, a card that fails) are deleted beyond 64 MB (`dvr.kept_max_mb`), the oldest first,
   never the one just made.
@@ -60,7 +66,7 @@ to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggl
     state, while disarmed, sends 30 fps; armed, 60, and true 60) and those the analog mod retimes after the stop. A
     video ends a little after the stop: 40 ms for O4, 90 ms for analog. Under 30 seconds the length can't tell the
     speed well enough, and the sound keeps the microphone's.
-  - the microphone's clock (the adapter's or receiver's), 100 ppm fast against the goggles' on the one tested:
+  - the microphone's clock (the adapter's or receiver's), 100 ppm fast against the goggles' on the two tested:
     measured from the sound itself over at least 2 minutes without a gap.
 - A recording DJI splits into several files gets one WAV, named after the first.
 - A moment without sound (the microphone's USB stream stopping) is a gap of silence in its place; the microphone is
@@ -72,14 +78,16 @@ to the card after: about 5.8 MB a minute. `/data` is small (512 MiB on the Goggl
 
 Alpha. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4011) and an exFAT card, 2026-12-20
 and 21, over some 30 DVR recordings from 3 s to 8 min, flying and on the bench, and as many microphone tests: O4 with a
-BetaFPV Meteor65 Pro II O4, analog with an Air65 II.
+BetaFPV Meteor65 Pro II O4, analog with an Air65 II. On 2026-12-27, 0.5.0's limits and a generic USB-C to minijack
+adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min.
 
 | | |
 |---|---|
 | O4 | 60 fps, 4 min, 12 claps: within a frame at both ends, no drift. 30 fps, 8 min: 30 ms by the end before the microphone's clock was measured, which now makes up for it |
 | Analog | the end within a frame of the sound (4 min, 4 claps), but the start varies between recordings, from 35 ms early to 110 ms late: the analog mod's capture, not this mod's timing, it seems (below) |
 | Microphone | +101 ppm measured in every long recording; gaps logged and filled with silence; the goggles kept awake through recordings and tests |
-| Not tested | recordings over 8 minutes; split recordings; a power cut; a full card; FAT32 cards; other microphones and adapters (a headphone adapter: next); the Goggles 3 |
+| Room on the goggles | `/data` filled to just over 100 MB free: in four recordings the sound stopped there, the video went on, and the sound was saved at the video's speed when it ended (claps up to the cut within 2 frames); kept files moved to the card, the oldest over 64 MB deleted |
+| Not tested | recordings over 8 minutes, so the 200 MB limit only in the PC tests; split recordings; a power cut; a full card; FAT32 cards; other adapters; the Goggles 3 |
 
 **Analog.** With claps at both ends, three analog recordings put the picture 35 ms early, 17 ms late and 113 ms late
 at the start, and all three drifted the same way after, by 40 to 110 ms in 4 to 5 minutes; O4 recordings start within
@@ -112,7 +120,7 @@ this repository in `mods-external/dvraudio` of a tinkerglass checkout:
 
     ./tg dev pack --dir=mods-external/dvraudio --platform=zv300
 
-Tests (35): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
+Tests (36): from a tinkerglass checkout with this mod in `mods-external/dvraudio` (as a link: with
 `NODE_PRESERVE_SYMLINKS=1 NODE_PRESERVE_SYMLINKS_MAIN=1`),
 `tsx --test --test-concurrency=1 mods-external/dvraudio/test/*.test.ts`.
 

@@ -24,6 +24,8 @@ enum { SRC_O4 = 0, SRC_ANALOG = 1 };
 /* In the mod's run folder: while it was written less than AWAKE_S seconds ago, ui/hook.c keeps the goggles awake */
 #define AWAKE_FILE "awake"
 #define AWAKE_S 3
+/* In the mod's data folder while the DVR records on without sound: why the sound ended (storage), for the Home row */
+#define CUT_FILE "dvr-cut"
 typedef struct {
     int64_t mono_ns;       /* CLOCK_MONOTONIC when it happened */
     int32_t kind, value;

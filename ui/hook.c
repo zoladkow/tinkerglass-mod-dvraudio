@@ -180,6 +180,21 @@ static int64_t last_mtime(void) {
     return stat(p, &s) == 0 ? (int64_t)s.st_mtime * 1000000000LL + s.st_mtim.tv_nsec : -1;
 }
 
+/* Why the sound ended before the video, while the DVR records on (rec/event.h, CUT_FILE); "" when it has not */
+static void cut_file(char *p, size_t n) {
+    if (H->path(TG_PATH_KIND_DATA, NULL, p, n - 16) < 0) *p = 0;
+    else strcat(p, "/" CUT_FILE);
+}
+static void cut_why(char *out, size_t n) {
+    char p[400];
+    cut_file(p, sizeof p);
+    const int fd = *p ? open(p, O_RDONLY | O_CLOEXEC) : -1;
+    const ssize_t k = fd >= 0 ? read(fd, out, n - 1) : 0;
+    if (fd >= 0) close(fd);
+    out[k > 0 ? k : 0] = 0;
+    out[strcspn(out, "\n")] = 0;
+}
+
 /* rec/record.c's last-dvr.txt as tone, value and detail */
 static void last_result(char *tone, char *value, char *detail, size_t n) {
     char p[400], t[700] = "", *l[3] = { "", "", "" };
@@ -208,10 +223,11 @@ static void last_result(char *tone, char *value, char *detail, size_t n) {
     const char *gaps = strstr(l[0], " gaps"), *g = gaps;
     while (g && g > l[0] && g[-1] >= '0' && g[-1] <= '9') g--;
     const int ngaps = g && g < gaps ? atoi(g) : 0;
+    const char *cut = gaps && !strncmp(gaps + 5, ", ", 2) ? gaps + 7 : "";       /* why the sound ended before the video */
     const int aligned = strncmp(l[1], "Not aligned", 11) != 0;
     const char *saved = "Saved on the SD card as ";
     if (!strncmp(l[2], saved, strlen(saved))) {
-        strcpy(tone, ngaps || !aligned ? "amber" : "green");
+        strcpy(tone, ngaps || !aligned || *cut ? "amber" : "green");
         snprintf(value, n, "Saved %.*s", (int)strcspn(l[2] + strlen(saved), ","), l[2] + strlen(saved));
     } else if (!strncmp(l[2], "Kept on the goggles", 19)) {
         strcpy(tone, "amber");
@@ -219,6 +235,10 @@ static void last_result(char *tone, char *value, char *detail, size_t n) {
     } else {
         strcpy(tone, "red");
         snprintf(value, n, "%s", *l[2] ? l[2] : "Not saved");
+    }
+    if (*cut) {
+        snprintf(detail, n, "Sound cut at %.*s: %s", (int)strcspn(l[0], ","), l[0], cut);
+        return;
     }
     char sync[64];
     snprintf(sync, sizeof sync, "%.*s", (int)strcspn(l[1], ","), l[1]);
@@ -232,7 +252,10 @@ static void status(int rec, int src, const char *why) {
         strcat(path, "/" TG_HOME_STATUS);
     }
     char tone[8], value[96], detail[160], text[512];
-    if (rec == REC_ON) { strcpy(tone, "blue"); snprintf(value, sizeof value, "Recording"); snprintf(detail, sizeof detail, "With the DVR (%s)", src == SRC_ANALOG ? "analog" : "O4"); }
+    char cut[64] = "";
+    if (rec == REC_ON) cut_why(cut, sizeof cut);
+    if (*cut) { strcpy(tone, "amber"); snprintf(value, sizeof value, "Sound stopped"); snprintf(detail, sizeof detail, "%s; the video goes on", cut); }
+    else if (rec == REC_ON) { strcpy(tone, "blue"); snprintf(value, sizeof value, "Recording"); snprintf(detail, sizeof detail, "With the DVR (%s)", src == SRC_ANALOG ? "analog" : "O4"); }
     else if (rec == REC_SAVING) { strcpy(tone, "blue"); snprintf(value, sizeof value, "Saving"); snprintf(detail, sizeof detail, "The sound of the last recording"); }
     else if (rec == REC_FAILED) { strcpy(tone, "red"); snprintf(value, sizeof value, "Can't record"); snprintf(detail, sizeof detail, "%s", why); }
     else if (!wanted()) { strcpy(tone, "grey"); snprintf(value, sizeof value, "Off"); snprintf(detail, sizeof detail, "Record with the DVR is off"); }
@@ -294,6 +317,9 @@ static void *worker(void *arg) {
             if (rolling) continue;
             rolling = 1;
             if (to >= 0) close(to);
+            char cut[400];
+            cut_file(cut, sizeof cut);
+            if (*cut) unlink(cut);                       /* one that was killed left it */
             to = wanted() ? recorder() : -1;
             e.value = source();
             if (to >= 0) TG_LOG(H, TG_INFO, "the DVR starts: %s", e.value == SRC_ANALOG ? "analog" : "O4");
@@ -320,6 +346,7 @@ static void *worker(void *arg) {
                 status(rec, src, why);
             }
         }
+        if (e.kind == EV_TIME && rec == REC_ON) status(rec, src, why);
         if (e.kind == EV_IDLE && to >= 0) { close(to); to = -1; }
     }
     return NULL;

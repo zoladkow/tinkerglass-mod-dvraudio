@@ -432,6 +432,8 @@ static const char *data_dir(void) {
 
 static void last_path(char *p, size_t n) { tgc_join(p, n, data_dir(), "last-dvr.txt"); }
 
+static void cut_path(char *p, size_t n) { tgc_join(p, n, data_dir(), CUT_FILE); }
+
 void dvr_last(char *out, size_t n) {
     char p[TGC_PATH_MAX];
     last_path(p, sizeof p);
@@ -705,7 +707,7 @@ static int next_event(event_t *e) {
 }
 
 int dvr_record(void) {
-    char part[TGC_PATH_MAX], name[48];
+    char part[TGC_PATH_MAX], cut[TGC_PATH_MAX], name[48];
     event_t e;
     const char *why = "";
     signal(SIGPIPE, SIG_IGN);
@@ -723,8 +725,9 @@ int dvr_record(void) {
     D.before_size = video_size(D.before);
     tgc_log('I', LOG, "the video starts (%s), after %s", D.src == SRC_ANALOG ? "analog" : "O4", !D.card ? "? (no card)" : D.before[0] ? D.before : "none");
     int64_t stop = 0, space = 0;
+    int full = 0, gone = 0;                              /* no more sound taken; the UI ended */
     while (!stop) {
-        if (D.pcm < 0 && mono_ns() >= D.retry) pcm_try();
+        if (!full && D.pcm < 0 && mono_ns() >= D.retry) pcm_try();
         if (D.pcm >= 0) pcm_take();
         struct pollfd p[2] = { { 0, POLLIN, 0 }, { D.pcm, POLLIN, 0 } };
         poll(p, D.pcm >= 0 ? 2 : 1, 50);
@@ -733,21 +736,35 @@ int dvr_record(void) {
             if (e.kind == EV_TIME && D.ntimes < TIMES_MAX) g_times[D.ntimes++] = (double)(e.mono_ns - D.origin) / 1e9 - e.value / 1e3;
             if (e.kind == EV_STOP || e.kind == EV_IDLE) { stop = e.mono_ns; if (e.kind == EV_STOP) D.stop = stop; break; }
         }
-        if (r < 0) { stop = mono_ns(); why = "the goggles' UI ended"; }
-        if (D.write_err) { stop = mono_ns(); why = "storage error"; }
+        if (r < 0) { stop = mono_ns(); gone = 1; if (!full) why = "the goggles' UI ended"; }
         if (!stop) keep_header();
-        if (!stop && mono_ns() >= space) {
+        if (stop || full) continue;
+        if (D.write_err) why = "storage error";
+        else if (mono_ns() >= space) {
             struct statvfs v;
             space = mono_ns() + 2000000000LL;
-            if (fstatvfs(D.out, &v) == 0 && (uint64_t)v.f_bavail * v.f_frsize < TG_DVR_MIN_FREE_MB * 1000000ULL) { stop = mono_ns(); why = "storage full"; }
-            else if (kept + BODY + D.frames * 2 >= data_max()) { stop = mono_ns(); why = "the goggles' storage limit"; }
+            if (fstatvfs(D.out, &v) == 0 && (uint64_t)v.f_bavail * v.f_frsize < TG_DVR_MIN_FREE_MB * 1000000ULL) why = "storage full";
+            else if (kept + BODY + D.frames * 2 >= data_max()) why = "the goggles' storage limit";
+        }
+        /* The sound ends here, and is saved when the video ends: its length tells the speed, and the card is the DVR's until then */
+        if (*why) {
+            if (D.pcm >= 0) pcm_take();
+            clock_end(mono_ns());
+            pcm_drop();
+            full = 1;
+            cut_path(cut, sizeof cut);
+            tgc_write_str(cut, why);
+            tgc_log('W', LOG, "the sound ends at %.1f s: %s; saved when the video ends", (double)D.frames / TG_MIC_RATE, why);
         }
     }
-    if (D.pcm >= 0) pcm_take();
-    clock_end(mono_ns());
-    pcm_drop();
+    if (full) unlink(cut);
+    else {
+        if (D.pcm >= 0) pcm_take();
+        clock_end(mono_ns());
+        pcm_drop();
+    }
     /* the source closes its file shortly after the stop; the video is on the card then */
-    for (int64_t end = mono_ns() + TG_DVR_NAME_WAIT_MS * 1000000LL; !*why && e.kind != EV_IDLE && mono_ns() < end;) {
+    for (int64_t end = mono_ns() + TG_DVR_NAME_WAIT_MS * 1000000LL; !gone && e.kind != EV_IDLE && mono_ns() < end;) {
         struct pollfd p = { 0, POLLIN, 0 };
         poll(&p, 1, 100);
         if (next_event(&e) < 0) break;
