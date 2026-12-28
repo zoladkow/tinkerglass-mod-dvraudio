@@ -88,15 +88,16 @@ moves there what was kept on the goggles, and ends. No process stays between rec
 Beta. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4011) and an exFAT card, 2026-12-20
 and 21, over some 30 DVR recordings from 3 s to 8 min, flying and on the bench, and as many microphone tests: O4 with a
 BetaFPV Meteor65 Pro II O4, analog with an Air65 II. On 2026-12-27, 0.5.0's limits and a generic USB-C to minijack
-adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min.
+adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min. On 2026-12-28, 0.5.2's
+changes with the same adapter: two O4 recordings on the bench and the menu page's check of the card.
 
 | | |
 |---|---|
 | O4 | 60 fps, 4 min, 12 claps: within a frame at both ends, no drift. 30 fps, 8 min: 30 ms by the end before the microphone's clock was measured, which now makes up for it |
 | Analog | the end within a frame of the sound (4 min, 4 claps), but the start varies between recordings, from 35 ms early to 110 ms late: the analog mod's capture, not this mod's timing, it seems (below) |
 | Microphone | +101 ppm measured in every long recording; gaps logged and filled with silence; the goggles kept awake through recordings and tests |
-| Room on the goggles | `/data` filled to just over 100 MB free: in four recordings the sound stopped there, the video went on, and the sound was saved at the video's speed when it ended (claps up to the cut within 2 frames); kept files moved to the card, the oldest over 64 MB deleted |
-| Not tested | recordings over 8 minutes, so the 200 MB limit only in the PC tests; split recordings; a power cut; a full card; FAT32 cards; other adapters; the Goggles 3 |
+| Room on the goggles | `/data` filled to just over 100 MB free: in four recordings the sound stopped there, the video went on, and the sound was saved at the video's speed when it ended (claps up to the cut within 2 frames); kept files moved to the card, the oldest over 64 MB deleted. With under 100 MB free from the start: the video recorded whole, no sound, and Home says there was no room |
+| Not tested | recordings over 8 minutes, so the 200 MB limit, and what a power cut left counting towards it, only in the PC tests; split recordings; a power cut; a full card; FAT32 cards; other adapters; the Goggles 3 |
 
 **Analog.** With claps at both ends, three analog recordings put the picture 35 ms early, 17 ms late and 113 ms late
 at the start, and all three drifted the same way after, by 40 to 110 ms in 4 to 5 minutes; O4 recordings start within
