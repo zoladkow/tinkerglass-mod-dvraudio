@@ -4,7 +4,7 @@
   "sdk": "^1.6.0",
   "id": "zoladkow_dvraudio",
   "name": "DVR Audio",
-  "version": "0.5.2",
+  "version": "0.5.3",
   "summary": "Records a USB microphone along with the DVR, to a WAV file next to each video.",
   "description": "Sound for the DVR from a USB microphone, such as the DJI Mic's receiver or a headphone adapter. While the DVR records and a microphone is plugged into the goggles, the sound goes to a WAV file next to the video on the SD card, beginning where the video begins and played at the video's speed; the goggles are kept awake meanwhile. The video itself is not changed: put the two together on a PC. The menu entry tests the microphone and tells how the last recording went.",
   "authors": [
@@ -15,7 +15,7 @@
   ],
   "license": "AGPL-3.0-or-later",
   "platforms": {
-    "zv300": "1.0.900"
+    "zv300": "1.0.900 || 1.0.1500"
   },
   "requires": {
     "core.display": "^1.1.0"

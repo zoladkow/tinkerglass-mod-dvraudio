@@ -89,7 +89,9 @@ Beta. Tested on one Goggles N3 (fw `01.00.0900`) with a DJI Mic receiver (2ca3:4
 and 21, over some 30 DVR recordings from 3 s to 8 min, flying and on the bench, and as many microphone tests: O4 with a
 BetaFPV Meteor65 Pro II O4, analog with an Air65 II. On 2026-12-27, 0.5.0's limits and a generic USB-C to minijack
 adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min. On 2026-12-28, 0.5.2's
-changes with the same adapter: two O4 recordings on the bench and the menu page's check of the card.
+changes with the same adapter: two O4 recordings on the bench and the menu page's check of the card. On 2026-12-31,
+0.5.3 on fw `01.00.1500`, same adapter: one O4 recording of 58 s, in sync, and two microphone tests; the adapter was
+unplugged during the second, and the 6 s up to then were saved.
 
 | | |
 |---|---|
