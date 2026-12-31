@@ -91,7 +91,9 @@ BetaFPV Meteor65 Pro II O4, analog with an Air65 II. On 2026-12-27, 0.5.0's limi
 adapter (12d1:0010) with a wired headset microphone: six O4 recordings on the bench, up to 7 min. On 2026-12-28, 0.5.2's
 changes with the same adapter: two O4 recordings on the bench and the menu page's check of the card. On 2026-12-31,
 0.5.3 on fw `01.00.1500`, same adapter: one O4 recording of 58 s, in sync, and two microphone tests; the adapter was
-unplugged during the second, and the 6 s up to then were saved.
+unplugged during the second, and the 6 s up to then were saved. With the DJI Mic receiver: two O4 recordings
+of 66 and 55 s, in sync; it was unplugged in the second for 14 s and opened again by itself. The WAV is silent
+for 17 s there, as sound came some 3 s after the receiver was back.
 
 | | |
 |---|---|
